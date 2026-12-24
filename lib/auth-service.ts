@@ -1,10 +1,10 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { hashPassword, verifyPassword, hashToken, sendVerificationEmail, sendPasswordResetEmail } from "@/lib/auth";
+import { hashPassword, verifyPassword, hashToken, sendPasswordResetEmail } from "@/lib/auth";
 import { createOpaqueToken, SESSION_MAX_AGE } from "@/lib/security";
 import { withDatabaseScope } from "@/lib/db-scope";
 
-export async function registerUser(name: string, email: string, password: string, returnTo?: string) {
+export async function registerUser(name: string, email: string, password: string) {
   const passwordHash = await hashPassword(password);
   const result = await db.query<{ id: string }>(
     "INSERT INTO users(name, email, password_hash) VALUES ($1, $2, $3) ON CONFLICT(email) DO NOTHING RETURNING id",
@@ -12,19 +12,17 @@ export async function registerUser(name: string, email: string, password: string
   );
   const user = result.rows[0];
   if (!user) return null;
-  const verificationToken = await sendVerificationEmail(user.id, email, returnTo);
-  return { id: user.id, verificationToken };
+  return { id: user.id };
 }
 
 export async function checkCredentials(email: string, password: string) {
-  const result = await db.query<{ id: string; password_hash: string; email_verified_at: Date | null }>(
-    "SELECT id, password_hash, email_verified_at FROM users WHERE email = $1",
+  const result = await db.query<{ id: string; password_hash: string }>(
+    "SELECT id, password_hash FROM users WHERE email = $1",
     [email],
   );
   const user = result.rows[0];
   if (!user || !(await verifyPassword(password, user.password_hash))) return { status: "invalid" as const };
-  if (!user.email_verified_at) return { status: "unverified" as const, userId: user.id };
-  return { status: "verified" as const, userId: user.id };
+  return { status: "valid" as const, userId: user.id };
 }
 
 export async function verifyEmailToken(token: string) {

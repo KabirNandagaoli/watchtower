@@ -82,7 +82,6 @@ export async function acceptWorkspaceInvitationAction(data: FormData) {
   const { getCurrentSession } = await import("@/lib/session");
   const session = await getCurrentSession();
   if (!session) redirect(`/login?next=${encodeURIComponent(`/beta/invite?token=${token}`)}`);
-  if (!session.user.emailVerified) redirect("/signup/check-email");
   const workspaceId = await acceptWorkspaceInvitation(token, session.user.id, session.user.email, session.sessionId);
   if (!workspaceId) redirect("/beta/invite?error=invalid");
   redirect("/onboarding/guide");
@@ -97,10 +96,10 @@ export async function completeOnboardingAction() {
 export async function createDemoWorkspaceAction() {
   const { getCurrentSession } = await import("@/lib/session");
   const session = await getCurrentSession();
-  if (!session || !session.user.emailVerified) redirect("/login");
+  if (!session) redirect("/login");
   await enforceRequestRateLimit("beta.demo.create", session.user.id, 2, 3600, 4);
   let workspaceId: string | null;
-  try { workspaceId = await createDemoWorkspace(session.user.id, session.sessionId, session.user.email); }
+  try { workspaceId = await createDemoWorkspace(session.user.id, session.sessionId); }
   catch { redirect("/test-lab?error=setup"); }
   if (!workspaceId) redirect("/test-lab?error=access");
   redirect("/test-lab");

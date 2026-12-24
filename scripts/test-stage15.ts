@@ -71,8 +71,8 @@ async function main() {
     assert.ok((await admin.query("SELECT 1 FROM admin_audit_events WHERE admin_user_id=$1 AND action='beta.analytics.view'",[userIds[0]])).rowCount,"cross-workspace analytics access is audited");
     const sessionToken=await createSessionRecord(userIds[0]);
     const ownerSession=(await admin.query<{id:string}>("SELECT id FROM sessions WHERE token_hash=$1",[hashToken(sessionToken)])).rows[0];
-    const demoWorkspace=await createDemoWorkspace(userIds[0],ownerSession.id,emails[0]);
-    assert.ok(demoWorkspace,"approved beta member can create a demo workspace under RLS");
+    const demoWorkspace=await createDemoWorkspace(userIds[0],ownerSession.id);
+    assert.ok(demoWorkspace,"a signed-in trial user can create an isolated demo workspace under RLS");
     workspaceIds.push(demoWorkspace!);
 
     const agentA = await createAgent(contextA,{name:`Tenant A ${suffix}`,description:"",purpose:"",instructions:"",status:"active"});

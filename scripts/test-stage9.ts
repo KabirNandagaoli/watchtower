@@ -98,7 +98,9 @@ async function main() {
     const betaWorkspace = await createWorkspaceForUser(beta.id, betaSession.rows[0].id, "Approved Beta Workspace");
     assert.equal(betaWorkspace.status, "created", "approved applicants may create a workspace while production beta access is enforced");
     workspaceIds.push(betaWorkspace.workspaceId);
-    assert.equal((await createWorkspaceForUser(outsider.id, outsiderSession.rows[0].id, "Unapproved Workspace")).status, "beta-pending", "unapproved accounts cannot create production workspaces");
+    const openTrialWorkspace = await createWorkspaceForUser(outsider.id, outsiderSession.rows[0].id, "Public Trial Workspace");
+    assert.equal(openTrialWorkspace.status, "created", "public trial accounts can create a workspace without early-access approval");
+    if (openTrialWorkspace.status === "created") workspaceIds.push(openTrialWorkspace.workspaceId);
     if (previousNodeEnv === undefined) delete testEnv.NODE_ENV; else testEnv.NODE_ENV = previousNodeEnv;
     if (previousBetaMode === undefined) delete testEnv.BETA_ACCESS_MODE; else testEnv.BETA_ACCESS_MODE = previousBetaMode;
     await assert.rejects(() => inviteApprovedApplicant(otherWorkspaceMember, appRows.rows[0].id, applicationEmails[0]), /workspace owners/, "members cannot invite beta users");

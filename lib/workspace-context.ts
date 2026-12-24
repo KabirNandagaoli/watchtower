@@ -6,7 +6,6 @@ import type { WorkspaceContext } from "@/lib/workspace-access";
 export async function requireWorkspaceContext(): Promise<{ context: WorkspaceContext; session: NonNullable<Awaited<ReturnType<typeof getCurrentSession>>> }> {
   const session = await getCurrentSession();
   if (!session) redirect("/login");
-  if (!session.user.emailVerified) redirect("/signup/check-email");
   if (!session.workspace) redirect("/onboarding");
   return {
     session,

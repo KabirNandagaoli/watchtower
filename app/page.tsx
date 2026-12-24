@@ -9,10 +9,9 @@ import { getCurrentSession } from "@/lib/session";
 import { EarlyAccessLanding } from "@/components/early-access-landing";
 import { isBetaAdmin } from "@/lib/beta-admin";
 
-export default async function HomePage({ searchParams }: { searchParams: Promise<{ application?: string }> }) {
+export default async function HomePage() {
   const authSession = await getCurrentSession();
-  if (!authSession) return <EarlyAccessLanding application={(await searchParams).application}/>;
-  if (!authSession.user.emailVerified) redirect("/signup/check-email");
+  if (!authSession) return <EarlyAccessLanding/>;
   if (!authSession.workspace) redirect("/onboarding");
   const session = authSession;
   const workspace = session.workspace!;

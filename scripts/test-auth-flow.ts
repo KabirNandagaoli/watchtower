@@ -15,7 +15,8 @@ if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL must be configured 
 const appUrl = process.env.APP_URL ?? "http://127.0.0.1:3000";
 const { db } = await import("../lib/db");
 const admin = new pg.Pool({ connectionString: process.env.TEST_ADMIN_DATABASE_URL ?? "postgresql://postgres@/watchtower_dev?host=/private/tmp/wtpg&port=54329" });
-const { registerUser, checkCredentials, verifyEmailToken, requestPasswordReset, resetPasswordWithToken } = await import("../lib/auth-service");
+const { registerUser, checkCredentials, resetPasswordWithToken } = await import("../lib/auth-service");
+const { issueAuthToken } = await import("../lib/auth");
 const { hashPassword, hashToken } = await import("../lib/security");
 const { createWorkspaceForUser } = await import("../lib/workspaces");
 const { createSessionRecord, revokeSessionToken } = await import("../lib/session");
@@ -38,20 +39,12 @@ try {
   const signup = await registerUser("Stage Two Tester", email, originalPassword);
   assert.ok(signup, "signup should create a user");
   userIds.push(signup.id);
-  assert.equal((await checkCredentials(email, originalPassword)).status, "unverified", "unverified users cannot log in yet");
-
-  const verifyResponse = await fetch(`${appUrl}/verify-email?token=${encodeURIComponent(signup.verificationToken)}`, { redirect: "manual" });
-  await requireRedirect(verifyResponse, "/onboarding");
-  assert.equal(verifyResponse.headers.get("cache-control"), "no-store, max-age=0", "verification links are not cached");
-  assert.equal(verifyResponse.headers.get("referrer-policy"), "no-referrer", "verification tokens are not sent as referrers");
-  const cookieHeader = verifyResponse.headers.get("set-cookie");
-  assert.ok(cookieHeader?.includes("HttpOnly"), "session cookie must be HttpOnly");
-  const initialCookie = cookieHeader!.split(";")[0];
-  const initialSessionToken = decodeURIComponent(initialCookie.slice(initialCookie.indexOf("=") + 1));
-  const verificationSession = await admin.query<{ id: string }>("SELECT id FROM sessions WHERE token_hash = $1", [hashToken(initialSessionToken)]);
-  const sessionId = verificationSession.rows[0].id;
-  assert.equal((await checkCredentials(email, originalPassword)).status, "verified", "verified account accepts its password");
-  assert.equal(await verifyEmailToken(signup.verificationToken), null, "verification links can only be used once");
+  assert.equal((await checkCredentials(email, originalPassword)).status, "valid", "new trial accounts can sign in immediately without verification email");
+  assert.equal((await admin.query("SELECT 1 FROM users WHERE id=$1 AND email_verified_at IS NOT NULL", [signup.id])).rowCount, 0, "trial signup does not falsely mark an email as verified");
+  const initialSessionToken = await createSessionRecord(signup.id);
+  const initialCookie = `watchtower_session=${initialSessionToken}`;
+  const initialSession = await admin.query<{ id: string }>("SELECT id FROM sessions WHERE token_hash = $1", [hashToken(initialSessionToken)]);
+  const sessionId = initialSession.rows[0].id;
 
   const onboarding = await fetch(`${appUrl}/onboarding`, { headers: { cookie: initialCookie } });
   assert.equal(onboarding.status, 200);
@@ -96,23 +89,25 @@ try {
   );
 
   const publicHome = await fetch(appUrl);
-  assert.equal(publicHome.status, 200, "signed-out visitors can see the early-access landing page");
-  assert.match(await publicHome.text(), /Request early access/);
+  assert.equal(publicHome.status, 200, "signed-out visitors can see the public trial landing page");
+  assert.match(await publicHome.text(), /Explore demo/);
+  const publicDemo = await fetch(`${appUrl}/demo`);
+  assert.equal(publicDemo.status, 200, "the read-only public demo is available without an account");
+  assert.match(await publicDemo.text(), /SAMPLE DATA/);
   await requireRedirect(await fetch(`${appUrl}/agents`, { redirect: "manual" }), "/login");
   await revokeSessionToken(initialSessionToken);
   await requireRedirect(await fetch(`${appUrl}/agents`, { headers: { cookie: initialCookie }, redirect: "manual" }), "/login");
 
-  assert.equal((await checkCredentials(email, originalPassword)).status, "verified", "login credentials remain valid after logout");
+  assert.equal((await checkCredentials(email, originalPassword)).status, "valid", "login credentials remain valid after logout");
   const loginToken = await createSessionRecord(signup.id);
   const loginCookie = `watchtower_session=${loginToken}`;
   assert.equal((await fetch(appUrl, { headers: { cookie: loginCookie } })).status, 200, "a valid session opens the dashboard");
 
-  const resetToken = await requestPasswordReset(email);
-  assert.ok(resetToken, "verified account receives a password-reset link");
+  const resetToken = await issueAuthToken(signup.id, "reset_password", 60 * 60 * 1000);
   assert.equal(await resetPasswordWithToken(resetToken, replacementPassword), true);
   assert.equal(await resetPasswordWithToken(resetToken, replacementPassword), false, "reset link is single-use");
   assert.equal((await checkCredentials(email, originalPassword)).status, "invalid", "old password is revoked");
-  assert.equal((await checkCredentials(email, replacementPassword)).status, "verified", "new password is accepted");
+  assert.equal((await checkCredentials(email, replacementPassword)).status, "valid", "new password is accepted");
   const revokedSession = await admin.query("SELECT 1 FROM sessions WHERE token_hash = $1", [hashToken(loginToken)]);
   assert.equal(revokedSession.rowCount, 0, "password reset revokes existing sessions");
 

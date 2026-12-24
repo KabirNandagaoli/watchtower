@@ -94,7 +94,7 @@ export async function acceptWorkspaceInvitation(token: string, userId: string, e
       "SELECT id,workspace_id,email FROM workspace_invitations WHERE token_hash=$1 AND accepted_at IS NULL AND expires_at>now() FOR UPDATE", [hashToken(token)]);
     const row = invitation.rows[0];
     if (!row || row.email !== email.toLowerCase()) { await client.query("ROLLBACK"); return null; }
-    const user = await client.query("SELECT 1 FROM users WHERE id=$1 AND email=$2 AND email_verified_at IS NOT NULL", [userId, row.email]);
+    const user = await client.query("SELECT 1 FROM users WHERE id=$1 AND email=$2", [userId, row.email]);
     if (!user.rowCount) { await client.query("ROLLBACK"); return null; }
     await client.query("SELECT set_config('watchtower.user_id',$1,true),set_config('watchtower.workspace_id',$2,true)", [userId, row.workspace_id]);
     await client.query("INSERT INTO workspace_memberships(workspace_id,user_id,role) VALUES($1,$2,'member') ON CONFLICT(workspace_id,user_id) DO NOTHING", [row.workspace_id, userId]);

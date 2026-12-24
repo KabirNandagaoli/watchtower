@@ -29,8 +29,8 @@ async function main() {
     const contextB = await authorizeWorkspaceMember(users[1], workspaceB);
     await db.query("INSERT INTO early_access_applications(name,email,developer_background,intended_use_case,status) VALUES('Demo applicant',$1,'Test developer background for demo access.','Test isolated synthetic demo workspace access.','approved')", applicantEmails);
     const session = await db.query<{ id: string }>("INSERT INTO sessions(user_id,active_workspace_id,token_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day') RETURNING id", [users[0], workspaceA, `stage11-${suffix}`.padEnd(64,"x").slice(0,64)]);
-    const demoWorkspace = await createDemoWorkspace(users[0], session.rows[0].id, applicantEmails[0]);
-    assert.ok(demoWorkspace, "approved beta applicant can create an isolated demo workspace");
+    const demoWorkspace = await createDemoWorkspace(users[0], session.rows[0].id);
+    assert.ok(demoWorkspace, "a signed-in trial user can create an isolated demo workspace");
     workspaces.push(demoWorkspace!);
     assert.equal((await db.query<{ is_demo: boolean }>("SELECT is_demo FROM workspaces WHERE id=$1", [demoWorkspace])).rows[0].is_demo, true, "created workspace is explicitly identified as demo");
     assert.equal((await db.query<{ active_workspace_id: string }>("SELECT active_workspace_id FROM sessions WHERE id=$1", [session.rows[0].id])).rows[0].active_workspace_id, demoWorkspace, "only the creating session switches to the new demo workspace");

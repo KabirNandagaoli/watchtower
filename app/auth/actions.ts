@@ -2,8 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
-import { normalizeEmail, sendVerificationEmail, validEmail } from "@/lib/auth";
-import { checkCredentials, registerUser, requestPasswordReset, resetPasswordWithToken } from "@/lib/auth-service";
+import { normalizeEmail, validEmail } from "@/lib/auth";
+import { checkCredentials, registerUser, resetPasswordWithToken } from "@/lib/auth-service";
 import { createSession, destroyCurrentSession, getCurrentSession } from "@/lib/session";
 import { createWorkspaceForUser } from "@/lib/workspaces";
 import { setActiveWorkspaceForSession } from "@/lib/workspace-access";
@@ -31,12 +31,13 @@ export async function signUpAction(formData: FormData) {
 
   let user;
   try {
-    user = await registerUser(name, email, password, safeNext(formData.get("next")) || undefined);
+    user = await registerUser(name, email, password);
   } catch {
     redirect("/signup?error=email");
   }
   if (!user) redirect("/signup?error=account-exists");
-  redirect(`/signup/check-email?address=${encodeURIComponent(email)}`);
+  await createSession(user.id);
+  redirect(safeNext(formData.get("next")) || "/onboarding");
 }
 
 export async function loginAction(formData: FormData) {
@@ -49,11 +50,6 @@ export async function loginAction(formData: FormData) {
   const next = safeNext(formData.get("next"));
   const credentials = await checkCredentials(email, password);
   if (credentials.status === "invalid") redirect("/login?error=invalid");
-  if (credentials.status === "unverified") {
-    await sendVerificationEmail(credentials.userId, email, next || undefined);
-    redirect(`/signup/check-email?address=${encodeURIComponent(email)}`);
-  }
-
   await createSession(credentials.userId);
   await recordWorkspaceLogin(credentials.userId);
   const destination = next || (await withDatabaseScope({ userId: credentials.userId }, () => db.query<{ has_workspace: boolean; onboarding_completed_at: Date | null }>(
@@ -69,13 +65,8 @@ export async function logoutAction() {
 }
 
 export async function requestPasswordResetAction(formData: FormData) {
-  const email = normalizeEmail(String(formData.get("email") ?? ""));
-  if (validEmail(email)) {
-    try { await enforceRequestRateLimit("auth.password_reset", email, 5, 3600, 30); }
-    catch (error) { if (error instanceof RateLimitExceeded) redirect("/forgot-password?error=rate-limited"); throw error; }
-  }
-  if (validEmail(email)) await requestPasswordReset(email);
-  redirect("/forgot-password?sent=1");
+  void formData;
+  redirect("/forgot-password?unavailable=1");
 }
 
 export async function resetPasswordAction(formData: FormData) {
@@ -93,7 +84,6 @@ export async function resetPasswordAction(formData: FormData) {
 export async function createWorkspaceAction(formData: FormData) {
   const session = await getCurrentSession();
   if (!session) redirect("/login");
-  if (!session.user.emailVerified) redirect("/signup/check-email");
   if (session.workspace) redirect("/");
 
   const name = String(formData.get("workspace") ?? "").trim();
@@ -102,15 +92,12 @@ export async function createWorkspaceAction(formData: FormData) {
   catch (error) { if (error instanceof RateLimitExceeded) redirect("/onboarding?error=rate-limited"); throw error; }
 
   const result = await createWorkspaceForUser(session.user.id, session.sessionId, name);
-  if (result.status === "unverified") redirect("/signup/check-email");
-  if (result.status === "beta-pending") redirect("/onboarding?error=beta-access");
   redirect("/onboarding/guide");
 }
 
 export async function switchWorkspaceAction(formData: FormData) {
   const session = await getCurrentSession();
   if (!session) redirect("/login");
-  if (!session.user.emailVerified) redirect("/signup/check-email");
   try { await enforceRequestRateLimit("workspace.switch", session.user.id, 60, 3600, 120); }
   catch (error) { if (error instanceof RateLimitExceeded) redirect("/?workspace-error=rate-limited"); throw error; }
   const workspaceId = String(formData.get("workspaceId") ?? "");

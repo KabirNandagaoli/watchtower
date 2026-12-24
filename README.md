@@ -1,6 +1,6 @@
 # Watchtower
 
-Watchtower is a workspace-scoped platform for managing AI agents, tasks, policies, approvals, integrations and controlled executions. The product includes the Stage 1–14 application foundation and Stage 15 database row-level security. Agent runs use a customer's connected provider credential and the built-in local task-note action.
+Watchtower is a workspace-scoped public product trial for exploring agents, tasks, policies, approvals, activity and controlled execution. Visitors can read product pages and view static, read-only sample content at `/demo`. Accounts use the existing PostgreSQL-backed authentication and workspace system; no email delivery, beta approval, invitation, provider connection, billing or hosted execution is required to try the product.
 
 ## Local development
 
@@ -14,7 +14,7 @@ pnpm db:migrate
 pnpm dev
 ```
 
-The local PostgreSQL helper creates an ignored cluster under `.local/postgres` and listens only on `127.0.0.1:54329`. Local verification/reset email links are not printed: configure a local SMTP catcher with `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, and optionally `SMTP_SECURE`, `SMTP_USER`, and `SMTP_PASSWORD`. Stop PostgreSQL with `pg_ctl -D .local/postgres stop -m fast`.
+The local PostgreSQL helper creates an ignored cluster under `.local/postgres` and listens only on `127.0.0.1:54329`. Signup and login do not send email. Password reset by email and invitation delivery are not enabled in the public trial path. Stop PostgreSQL with `pg_ctl -D .local/postgres stop -m fast`.
 
 Local verification commands:
 
@@ -39,17 +39,13 @@ pnpm build
 | --- | --- | --- |
 | `DATABASE_URL` | Yes | PostgreSQL connection string for ordinary app traffic. It must use the dedicated non-owner `watchtower_app` role. Production must point to a persistent database and include `sslmode=verify-full`. |
 | `MIGRATION_DATABASE_URL` | Yes for migrations | Restricted deployment-only migration role/owner connection. Never use it for web requests. Production must use verified TLS. |
-| `APP_URL` | Yes | Public application origin. Must be HTTPS in production; used to create verification and password-reset links. |
-| `INTEGRATION_ENCRYPTION_KEY` | Yes to connect providers; mandatory in production | 32-byte AES-256-GCM key, encoded as 64 hex characters or canonical base64. |
+| `APP_URL` | Yes | Public application origin. Must be HTTPS in production. |
+| `INTEGRATION_ENCRYPTION_KEY` | Optional | 32-byte AES-256-GCM key, encoded as 64 hex characters or canonical base64. Needed only to save provider credentials. |
 | `RATE_LIMIT_SECRET` | Mandatory in production | Random secret of at least 32 bytes used to HMAC rate-limit subjects and addresses before storing them. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` | Mandatory in production | SMTP delivery for email verification and password reset. |
-| `SMTP_SECURE` | Optional | `true` for implicit TLS, `false` for STARTTLS/clear transport as configured on the SMTP server. |
-| `SMTP_USER`, `SMTP_PASSWORD` | Optional pair | SMTP authentication. Both must be set together. |
 | `TRUST_PROXY_HEADERS` | Mandatory in production | Must be `true` only behind a trusted proxy that overwrites `X-Real-IP`; the proxy must be the only public path to the app. |
 | `PORT` | Optional | HTTP listen port; defaults to `3000`. Terminate public TLS at the trusted proxy. |
 | `ALLOW_PRODUCTION_MIGRATIONS` | Migration command only | Set to `true` for the explicit production migration step. It is not needed by the running app. |
-| `BETA_ADMIN_EMAILS` | Mandatory in production | Comma-separated, verified Watchtower account emails allowed to review applications, feedback and beta analytics. Configure only trusted operators. |
-| `BETA_ACCESS_MODE` | Must be `true` in production | Prevents unapproved accounts from creating a workspace. Approved applicants can create one; invited users can join only the invited workspace. Local example defaults to `false`. |
+| `BETA_ADMIN_EMAILS` | Optional | Comma-separated account emails for retained private beta administration tools. Not required for trial signup or workspace creation. |
 
 Generate encryption and rate-limit keys independently:
 
@@ -61,6 +57,12 @@ Keep both values in a deployment secret manager or similarly access-controlled s
 
 ## Production deployment
 
+### Vercel public product trial
+
+The trial's minimum Vercel runtime variables are `DATABASE_URL`, `APP_URL`, `RATE_LIMIT_SECRET`, and `TRUST_PROXY_HEADERS=true` when Vercel's trusted ingress overwrites `X-Real-IP`. Use the restricted `watchtower_app` Neon role for runtime traffic, preferably Neon’s pooled (`-pooler`) endpoint, and set `sslmode=verify-full`. `INTEGRATION_ENCRYPTION_KEY` is optional until provider credentials are enabled. SMTP, `BETA_ACCESS_MODE`, and `BETA_ADMIN_EMAILS` are not required for public signup or workspace creation. The Vercel Next.js runtime does not use the standalone container startup command; use `/api/health` to check the live runtime's environment, database connection, app-role restrictions and RLS state.
+
+Use `MIGRATION_DATABASE_URL` only in a controlled one-off migration runner, never as a Vercel runtime variable. The code changes for the public trial add no schema migration. A database that lacks the complete current schema needs migrations `0001`–`0019` before dashboard features work. Do not apply them blindly: migration `0005` copies task history into workspace events and then drops `task_history`. Inspect the existing Neon migration ledger and data and take a backup before deciding whether any migration is safe to run.
+
 The repository includes a non-root Docker image, a production startup preflight, and a standalone Next.js output. Build the image from the repository root:
 
 ```sh
@@ -69,9 +71,9 @@ docker build -t watchtower:stage8 .
 
 Run one app container behind a trusted TLS-terminating reverse proxy. Inject all production variables at runtime; do not bake `.env` files or secrets into the image. Configure the proxy to overwrite `X-Real-IP`, preserve the external `Host` and HTTPS forwarding information, reject direct public connections to the app container, and route `/api/health` for readiness checks. The app requires a durable PostgreSQL service reachable over certificate-verified TLS. Do not use a container-local or ephemeral database filesystem. A free, self-hosted PostgreSQL installation is supported, provided its storage, TLS certificate and backups are operated durably.
 
-The container start command (`pnpm start` outside Docker) validates the required production configuration, then launches the Next.js standalone server. It rejects missing/invalid database TLS, encryption, rate-limit, HTTPS origin, SMTP or trusted-proxy settings before serving requests. SIGTERM/SIGINT are forwarded to the app, which closes its PostgreSQL pool during shutdown. The container's health check calls `/api/health`, which also checks that the connected application role is restricted and required row-security flags are on.
+The container start command (`pnpm start` outside Docker) validates the required production configuration, then launches the Next.js standalone server. It rejects missing/invalid database TLS, rate-limit, HTTPS origin or trusted-proxy settings before serving requests. Signup does not depend on SMTP. SIGTERM/SIGINT are forwarded to the app, which closes its PostgreSQL pool during shutdown. The container's health check calls `/api/health`, which also checks that the connected application role is restricted and required row-security flags are on.
 
-Set `BETA_ADMIN_EMAILS` to one or more verified operator accounts and `BETA_ACCESS_MODE=true` before production startup. Reviewers can approve or reject early-access applications at `/admin/early-access`. To invite an approved applicant into a workspace, the administrator must also be an Owner in that workspace; the invite is email-bound, expires after seven days, and grants only the `Member` role there. With beta access mode enabled, public sign-up still creates an account, but workspace creation requires an approved application. Existing workspace memberships continue to work. Configure SMTP and test delivery before inviting real users.
+Visitors can explore `/demo` without an account. Signup creates an account and session without email verification or delivery; the account's email remains unverified. After signup, users create their own workspace. `BETA_ADMIN_EMAILS` and the retained application/invitation tools are optional and do not gate trial access. Password reset email and invitation delivery are not part of the trial path.
 
 Apply schema changes as a separate, single deployment step before starting the new app version. From a deployment runner with the migration-capable app package/image and the production environment loaded:
 
@@ -149,13 +151,13 @@ Sessions use random opaque tokens stored as hashes and an HttpOnly, SameSite=Lax
 - External business tool execution is disabled. Registered tool metadata is referenceable in a workflow, but cannot be invoked. There is no shell, arbitrary code or unrestricted network tool.
 - Hosted compute is not provisioned. Deployment records stay in Draft; no Watchtower cloud runtime, isolation boundary, autoscaling, billing, storage service or deployment operations exist. Future hosted execution requires an implemented and reviewed `CloudRuntimeAdapter`, persistent infrastructure, an operator enablement path, observability and a real production security review.
 - A workflow approval requires a workspace policy rule that returns Review for its configured action. Missing, blocked or ambiguous policy decisions fail closed.
-- Existing Stage 8/9 external deployment blockers still apply: persistent TLS-enabled PostgreSQL, public TLS and trusted proxy, SMTP delivery, protected encryption and rate-limit secrets, DNS/firewall operations, backup and restore drills, a monitored support mailbox, and reviewed legal/privacy documents must be arranged before external beta access.
+- The public trial still needs persistent TLS-enabled PostgreSQL, public HTTPS and trusted proxy configuration, a protected rate-limit secret, backups and legal/privacy review. SMTP and provider encryption keys are optional unless those features are enabled.
 
 ## Stages 11–14: public experience, security findings and private demo
 
-- Stage 11 adds the shared Midnight Ink, Porcelain and Electric Cobalt palette, keyboard focus treatment, reduced motion and public routes `/product`, `/how-it-works`, `/security-architecture`, `/docs`, `/about`, `/privacy` and `/terms`. Privacy and terms are marked drafts and require legal review. Public pages distinguish available, limited and unavailable features; the signed-in dashboard stays behind the existing session checks. Browser checks confirmed the public landing page at 1440px and 390px with no horizontal overflow, and the mobile login form at 390px. Other authenticated page layouts have responsive CSS but were not individually browser-checked at every breakpoint.
+- Stage 11 adds the shared Midnight Ink, Porcelain and Electric Cobalt palette, keyboard focus treatment, reduced motion and public routes `/product`, `/demo`, `/how-it-works`, `/security-architecture`, `/docs`, `/about`, `/privacy` and `/terms`. Privacy and terms still require legal review. Public pages distinguish available, limited and unavailable features; the signed-in dashboard stays behind existing session checks. Browser checks confirmed the public landing page at 1440px and 390px with no horizontal overflow, and the mobile login form at 390px. Other authenticated page layouts have responsive CSS but were not individually browser-checked at every breakpoint.
 - The public developer docs describe the real, narrow Stage 13 endpoint: `POST /api/agent-gateway/evaluate` with an issued bearer credential, a UUID `requestId`, and an action name. It records and returns the existing policy decision and replays an idempotent request. It is not an MCP transport, tool proxy or execution path. No remote agent is technically forced to honor a decision, and Watchtower does not claim universal external-agent compatibility. Do not send sensitive tool arguments to this endpoint.
-- `/test-lab` creates a separately labelled `is_demo` workspace for an approved beta applicant or configured beta admin, seeds a synthetic agent, a task and a three-outcome policy, then requests actual policy decisions through the existing security engine. REVIEW creates a real approval record in that demo workspace. The Test Lab never executes an external action. Demo workspaces are excluded from active-workspace, agent, task and execution beta counts. The product walkthrough is therefore complete for isolated policy demonstration only; BYOK setup, a provider-backed run and actual local tool execution must be demonstrated separately in a configured workspace.
+- `/demo` is a public, read-only page containing static sample descriptions and events. It does not query or write the database. `/test-lab` creates a separately labelled `is_demo` workspace for any signed-in user, seeds a synthetic agent, task and three-outcome policy, then requests real policy decisions through the existing security engine. REVIEW creates a real approval record in that demo workspace. The Test Lab never executes an external action. Demo workspaces are excluded from beta usage counts.
 - External agent credentials are high-entropy one-time secrets stored as SHA-256 token digests. The endpoint validates request shape, checks that the issuing user remains a workspace member and that the agent remains active, records decisions in the existing authorization/event tables, and does not expose credentials from list operations. Credential issuance/revocation is owner-only. This is a decision API only, not an execution boundary for third-party agents.
 - Stage 15 adds forced RLS to all 25 inventoried workspace tables and dedicated RLS for sessions, beta applications and audit records. A two-user test passes against `watchtower_app`: guessed-ID reads, updates and deletes return no rows, cross-workspace inserts and execution starts fail, and approvals, credentials, integrations, executions, workflows, automation runs and deployment records remain isolated. It also checks missing scope and pool reuse. Migration `0019` removed default CRUD grants for future tables. The historical reported data exposure still cannot be reconstructed because this workspace has no Git metadata or incident logs; the test demonstrates current controls, not the historical incident's cause or complete remediation.
 - There is no real cloud runtime or MCP-compatible proxy. The deployment lifecycle remains non-running without provisioned infrastructure. This repository has not been publicly deployed.
@@ -164,8 +166,8 @@ Sessions use random opaque tokens stored as hashes and an HttpOnly, SameSite=Lax
 
 Run the full local verification set after migrations: `pnpm exec tsc --noEmit`, `pnpm test:auth`, `pnpm test:stage3` through `pnpm test:stage11-14`, `pnpm test:stage8-runtime`, `pnpm test:stage15`, `pnpm db:migrate`, and `pnpm build`. Legacy Stage 3–14 scripts need a local fixture-capable database connection for their direct test setup; they do not prove RLS. Stage 15 separately verifies catalog flags and exercises RLS with two users using the actual non-owner app role. Set `STAGE15_API_BASE_URL` to a running local app URL to include the real gateway HTTP request.
 
-### External beta gate
+### Public trial readiness
 
-Watchtower can be demonstrated privately using local synthetic workspaces. The local TypeScript check, authentication flow, Stage 3–14 regression suites, Stage 15 non-owner isolation test, migration rerun and production build passed. It is **not ready for invite-only external beta** yet. External registered-tool execution and MCP transport are not implemented; the decision endpoint cannot force a remote agent to obey Watchtower. The RLS GUC context is not resistant to arbitrary SQL execution as `watchtower_app`, and user/auth-token tables do not have user-level RLS. The historical incident cannot be reconstructed. A production deployment also still needs persistent PostgreSQL with verified TLS, a migration/app role pair, public HTTPS/trusted proxy/DNS, working SMTP, backed-up encryption and rate-limit secrets, a tested database restore, monitored support contact and reviewed legal documents. No public deployment was performed.
+The public demo route is static and read-only; it does not require PostgreSQL. Account signup, login and workspaces do require the existing PostgreSQL schema and restricted app role. The code no longer gates trial signup/workspace creation on email verification, Early Access approval, SMTP or admin invitations. External registered-tool execution and MCP transport are not implemented; the decision endpoint cannot force a remote agent to obey Watchtower. The RLS GUC context is not resistant to arbitrary SQL execution as `watchtower_app`, and user/auth-token tables do not have user-level RLS. The historical incident cannot be reconstructed. Neon/Vercel database configuration and migration state have not been verified from this checkout. Terms and privacy content remain drafts that need review before broad public access.
 
-Before real beta use, the operator must provision the production infrastructure and secrets above, run migrations with the separate migration role, set `DATABASE_URL` to the restricted app role, verify `/api/health`, complete the legal and support review, and decide whether the documented SQL-injection/GUC trust limitation is acceptable or must be replaced with an unforgeable database context mechanism. Keep public signup/access restrictions in place until those conditions are met.
+Before sharing the public trial widely, verify that Neon has migrations `0001`–`0019`, that Vercel `DATABASE_URL` uses the restricted `watchtower_app` role over verified TLS, set `APP_URL`, `RATE_LIMIT_SECRET` and the required proxy setting, and confirm `/api/health` reports `ok`. Do not run migrations until database state and backups are reviewed. Keep the known SQL-injection/GUC trust limitation in view and complete legal/privacy review.

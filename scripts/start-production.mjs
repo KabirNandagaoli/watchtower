@@ -17,19 +17,8 @@ else try {
   const url = new URL(appUrl);
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || url.pathname !== "/") problems.push("Production APP_URL must be an HTTPS origin without credentials, path, query or fragment.");
 } catch { problems.push("APP_URL must be a valid HTTPS URL."); }
-const encryptionKey = (process.env.INTEGRATION_ENCRYPTION_KEY ?? "").trim();
-const encryptionBytes = /^[a-f0-9]{64}$/i.test(encryptionKey) ? Buffer.from(encryptionKey, "hex") : Buffer.from(encryptionKey, "base64");
-if (!encryptionKey || encryptionBytes.length !== 32 || !/^[a-f0-9]{64}$/i.test(encryptionKey) && encryptionBytes.toString("base64") !== encryptionKey) problems.push("INTEGRATION_ENCRYPTION_KEY must be a valid 32-byte base64 or hex key.");
 if (!process.env.RATE_LIMIT_SECRET || Buffer.byteLength(process.env.RATE_LIMIT_SECRET, "utf8") < 32) problems.push("RATE_LIMIT_SECRET must contain at least 32 bytes.");
-if (!process.env.SMTP_HOST?.trim()) problems.push("SMTP_HOST is required in production.");
-const smtpPort = Number(process.env.SMTP_PORT);
-if (!Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535) problems.push("SMTP_PORT must be a valid port number.");
-if (!process.env.SMTP_FROM?.trim()) problems.push("SMTP_FROM is required in production.");
-if (Boolean(process.env.SMTP_USER) !== Boolean(process.env.SMTP_PASSWORD)) problems.push("SMTP_USER and SMTP_PASSWORD must be configured together.");
 if (process.env.TRUST_PROXY_HEADERS !== "true") problems.push("Set TRUST_PROXY_HEADERS=true only when a trusted reverse proxy overwrites X-Real-IP.");
-const betaAdmins = (process.env.BETA_ADMIN_EMAILS ?? "").split(",").map((email) => email.trim()).filter(Boolean);
-if (!betaAdmins.length || betaAdmins.some((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) problems.push("BETA_ADMIN_EMAILS must contain administrator email addresses.");
-if (process.env.BETA_ACCESS_MODE !== "true") problems.push("BETA_ACCESS_MODE=true is required for production beta access control.");
 if (problems.length) {
   console.error(JSON.stringify({ timestamp: new Date().toISOString(), level: "error", event: "startup.configuration_invalid", problems }));
   process.exit(1);

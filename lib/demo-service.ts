@@ -2,7 +2,6 @@ import { workspaceScopedService } from "@/lib/db-scope";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
-import { isBetaAdmin } from "@/lib/beta-admin-policy";
 import { createAgent } from "@/lib/agent-service";
 import { createSecurityPolicy, setAgentPolicyAssignment, evaluateAgentAction, type SecurityDecision } from "@/lib/security-service";
 import { createTask } from "@/lib/task-service";
@@ -12,16 +11,15 @@ import { withDatabaseScope } from "@/lib/db-scope";
 const DEMO_ACTIONS = ["demo.allowed_action", "demo.blocked_action", "demo.approval_required"] as const;
 export type DemoScenario = (typeof DEMO_ACTIONS)[number];
 
-export async function createDemoWorkspace(userId: string, sessionId: string, email: string) {
+export async function createDemoWorkspace(userId: string, sessionId: string) {
   const workspaceId = randomUUID();
   const result = await withDatabaseScope({ userId, workspaceId, provisioningUserId: userId }, () => db.query<{ id: string }>(
     `WITH eligible AS (
-       SELECT id FROM users WHERE id=$1 AND email=$3 AND email_verified_at IS NOT NULL
-         AND ($4::boolean OR EXISTS (SELECT 1 FROM early_access_applications WHERE email=$3 AND status='approved'))
+       SELECT id FROM users WHERE id=$1
          AND EXISTS (SELECT 1 FROM sessions WHERE id=$2 AND user_id=$1 AND expires_at>now())
      ), created AS (
        INSERT INTO workspaces(id,name,is_demo)
-       SELECT $5,'DEMO · Watchtower Test Lab',true FROM eligible
+       SELECT $3,'DEMO · Watchtower Test Lab',true FROM eligible
        RETURNING id
      ), membership AS (
        INSERT INTO workspace_memberships(workspace_id,user_id,role)
@@ -30,7 +28,7 @@ export async function createDemoWorkspace(userId: string, sessionId: string, ema
      UPDATE sessions SET active_workspace_id=(SELECT workspace_id FROM membership)
      WHERE id=$2 AND user_id=$1 AND expires_at>now() AND EXISTS(SELECT 1 FROM membership)
      RETURNING active_workspace_id AS id`,
-    [userId, sessionId, email.toLowerCase(), isBetaAdmin(email), workspaceId],
+    [userId, sessionId, workspaceId],
   ));
   if (!result.rows[0]) return null;
   const context = await authorizeWorkspaceMember(userId, result.rows[0].id);
