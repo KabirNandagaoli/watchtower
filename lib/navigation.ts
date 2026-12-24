@@ -1,0 +1,16 @@
+export const navigation = [
+  { label: "Overview", href: "/", icon: "overview" },
+  { label: "Workspaces", href: "/#workspaces", icon: "workspaces" },
+  { label: "Agents", href: "/agents", icon: "agents" },
+  { label: "Tasks", href: "/tasks", icon: "tasks" },
+  { label: "Workflows", href: "/workflows", icon: "workflows" },
+  { label: "Automations", href: "/automations", icon: "automations" },
+  { label: "Deployments", href: "/deployments", icon: "deployments" },
+  { label: "Executions", href: "/executions", icon: "executions" },
+  { label: "Integrations", href: "/integrations", icon: "integrations" },
+  { label: "Security", href: "/security", icon: "security" },
+  { label: "Approvals", href: "/approvals", icon: "approvals" },
+  { label: "Activity", href: "/activity", icon: "activity" },
+  { label: "Feedback", href: "/feedback", icon: "spark" },
+  { label: "Test Lab", href: "/test-lab", icon: "security" },
+] as const;

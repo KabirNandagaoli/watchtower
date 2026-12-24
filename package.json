@@ -1,0 +1,42 @@
+{
+  "name": "watchtower",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "node scripts/start-production.mjs",
+    "lint": "next lint",
+    "db:up": "bash scripts/start-local-postgres.sh",
+    "db:migrate": "node scripts/migrate.mjs",
+    "test:auth": "node --conditions=react-server --import tsx scripts/test-auth-flow.ts",
+    "test:stage3": "node --conditions=react-server --import tsx scripts/test-stage3.ts",
+    "test:stage4": "node --conditions=react-server --import tsx scripts/test-stage4.ts",
+    "test:stage5": "node --conditions=react-server --import tsx scripts/test-stage5.ts",
+    "test:stage6": "node --conditions=react-server --import tsx scripts/test-stage6.ts",
+    "test:stage7": "node --conditions=react-server --import tsx scripts/test-stage7.ts",
+    "test:stage8": "node --conditions=react-server --import tsx scripts/test-stage8.ts",
+    "test:stage8-runtime": "node scripts/test-stage8-runtime.mjs",
+    "test:stage9": "node --conditions=react-server --import tsx scripts/test-stage9.ts",
+    "test:stage10": "node --conditions=react-server --import tsx scripts/test-stage10.ts",
+    "test:stage11-14": "node --conditions=react-server --import tsx scripts/test-stage11-14.ts",
+    "test:stage15": "node --conditions=react-server --import tsx scripts/test-stage15.ts"
+  },
+  "dependencies": {
+    "next": "^15.0.0",
+    "nodemailer": "^10.6.5",
+    "pg": "^8.23.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.7.0"
+  }
+}

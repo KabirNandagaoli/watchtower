@@ -1,0 +1,7 @@
+import Link from "next/link";
+import { requireBetaAdmin } from "@/lib/beta-admin";
+
+export default async function BetaAdminHome() {
+  const session = await requireBetaAdmin();
+  return <main className="beta-admin-page"><header className="beta-admin-header"><Link href="/" className="brand"><span className="brand-mark">W</span><span className="brand-copy"><strong>WATCHTOWER</strong><small>BETA ADMIN</small></span></Link><span>Signed in as {session.user.name}</span></header><div className="beta-admin-content"><p className="eyebrow">EARLY ACCESS OPERATIONS</p><h1>Beta management</h1><p className="page-subtitle">Private tools for applications, feedback and real product usage.</p><div className="beta-admin-grid"><Link className="panel beta-admin-card" href="/admin/early-access"><span>01 · ACCESS</span><h2>Applications & invitations</h2><p>Review early-access requests and invite approved applicants to an owner-managed workspace.</p><b>Review applications ↗</b></Link><Link className="panel beta-admin-card" href="/admin/feedback"><span>02 · FEEDBACK</span><h2>Feedback inbox</h2><p>Review bug reports and suggestions with their workspace context.</p><b>Open feedback ↗</b></Link><Link className="panel beta-admin-card" href="/admin/analytics"><span>03 · USAGE</span><h2>Beta analytics</h2><p>See counts from real registrations, workspaces, agents, tasks and executions.</p><b>View analytics ↗</b></Link></div><p className="beta-admin-return"><Link href="/">Return to the product</Link></p></div></main>;
+}

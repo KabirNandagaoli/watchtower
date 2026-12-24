@@ -1,0 +1,9 @@
+import { AppShell } from "@/components/app-shell";
+import { requireWorkspaceContext } from "@/lib/workspace-context";
+import { isBetaAdmin } from "@/lib/beta-admin";
+import { submitFeedbackAction } from "@/app/beta/actions";
+
+export default async function FeedbackPage({ searchParams }: { searchParams: Promise<{ sent?: string; error?: string }> }) {
+  const [{ session, context }, params] = await Promise.all([requireWorkspaceContext(), searchParams]);
+  return <AppShell workspaceName={session.workspace!.name} activeWorkspaceId={context.workspaceId} workspaces={session.workspaces} userName={session.user.name} role={context.role} activeSection="Feedback" isBetaAdmin={isBetaAdmin(session.user.email)}><section className="overview-page beta-feedback-page"><p className="eyebrow">HELP US IMPROVE WATCHTOWER</p><h1>Share feedback</h1><p className="page-subtitle">Report a bug or suggest an improvement. Your message will be visible to authorized beta administrators with its workspace context.</p><div className="panel beta-user-feedback"><h2>Send a note</h2>{params.sent && <p className="beta-success" role="status">Thank you. Your feedback has been submitted.</p>}{params.error && <p className="auth-message">Please complete each field and try again.</p>}<form action={submitFeedbackAction}><label className="field-label">What kind of feedback?<select className="text-input" name="category"><option value="bug">Report a bug</option><option value="idea">Suggest an improvement</option><option value="other">Something else</option></select></label><label className="field-label">Summary<input className="text-input" name="subject" maxLength={160} required/></label><label className="field-label">Details<textarea className="text-input beta-textarea" name="message" minLength={10} maxLength={4000} required/></label><button className="button button-primary" type="submit">Send feedback <span aria-hidden="true">↗</span></button></form></div></section></AppShell>;
+}

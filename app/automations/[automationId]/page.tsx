@@ -1,0 +1,28 @@
+import { randomUUID } from "node:crypto";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { WorkspaceAppShell } from "@/components/workspace-app-shell";
+import { requireWorkspaceContext } from "@/lib/workspace-context";
+import { getAutomation, getWorkflow } from "@/lib/workflow-service";
+import { listTasks } from "@/lib/task-service";
+import { cancelAutomationRunAction, resumeAutomationRunAction, setAutomationStatusAction, startAutomationRunAction } from "@/app/workflows/actions";
+
+export default async function AutomationDetailPage({ params, searchParams }: { params: Promise<{ automationId: string }>; searchParams: Promise<{ error?: string; run?: string; resume?: string; cancelled?: string }> }) {
+  const [{ context, session }, route, query] = await Promise.all([requireWorkspaceContext(), params, searchParams]);
+  const [data, tasks] = await Promise.all([getAutomation(context, route.automationId), listTasks(context)]);
+  if (!data) notFound();
+  const workflow = await getWorkflow(context, data.automation.workflow_id);
+  if (!workflow) notFound();
+  const agent = workflow.definition.nodes.find((node: { type: string }) => node.type === "agent");
+  const availableTasks = tasks.filter((task) => task.agentId === agent?.config.agentId && ["draft", "pending"].includes(task.status));
+  return <WorkspaceAppShell context={context} session={session} activeSection="Automations"><div className="management-page stage10-page">
+    <div className="management-heading"><div><p className="eyebrow">MANUAL AUTOMATION</p><h1>{data.automation.name}</h1><p className="page-subtitle">Workflow: <Link href={`/workflows/${workflow.id}`}>{workflow.name}</Link>. Every agent run uses existing provider, authorization, approval and bounded execution services.</p></div><span className={`status-pill ${data.automation.status}`}>{data.automation.status}</span></div>
+    {query.error && <p className="form-error inline-error">{query.error}</p>}{query.resume === "failed" && <p className="form-error inline-error">This run could not resume. Check that its approval is approved and still valid.</p>}{query.cancelled && <p className="integration-notice">Cancellation was requested.</p>}
+    <section className="panel stage10-run-card"><div><p className="eyebrow">START A MANUAL RUN</p><h2>Choose a pending task</h2><p>Tasks can be run once while in Draft or Pending. The run stores a workflow version snapshot and a unique request key.</p></div>{data.automation.status === "active" ? availableTasks.length ? <form action={startAutomationRunAction} className="stage10-run-form"><input type="hidden" name="automationId" value={data.automation.id}/><input type="hidden" name="idempotencyKey" value={randomUUID()}/><label className="field-label">Task<select name="taskId" className="text-input" required defaultValue=""><option value="" disabled>Select an assigned task</option>{availableTasks.map((task) => <option key={task.id} value={task.id}>{task.title} · {task.status}</option>)}</select></label><button className="button button-primary" type="submit">Run workflow</button></form> : <p className="compact-empty">No Draft or Pending task assigned to this workflow’s active agent is available.</p> : <p className="compact-empty">Resume this automation to allow manual runs.</p>}
+      <form action={setAutomationStatusAction} className="stage10-status-form"><input type="hidden" name="id" value={data.automation.id}/><input type="hidden" name="status" value={data.automation.status === "active" ? "paused" : "active"}/><button className="button button-secondary" type="submit">{data.automation.status === "active" ? "Pause automation" : "Activate automation"}</button></form>
+    </section>
+    <section className="stage10-history"><div className="panel-heading"><div><p className="eyebrow">WORKSPACE ACTIVITY</p><h2>Run history</h2></div><span className="section-count">{data.runs.length} recorded</span></div>
+      {data.runs.length ? <div className="stage10-run-list">{data.runs.map((run: { id: string; status: string; task_title: string; created_at: Date; started_by: string | null; workflow_version: number; result: string | null; error: string | null; execution_id: string | null; approval_request_id: string | null }) => <article className="panel stage10-run-row" key={run.id}><div className="stage10-run-row-top"><div><span className={`status-pill ${run.status}`}>{run.status.replaceAll("_", " ")}</span><h3>{run.task_title}</h3><small>Version {run.workflow_version} · {new Date(run.created_at).toLocaleString()}</small></div><div className="stage10-run-actions">{run.execution_id && <Link className="text-link" href={`/executions/${run.execution_id}`}>Execution details →</Link>}{run.approval_request_id && <Link className="text-link" href="/approvals">Approval center →</Link>}{["running", "awaiting_approval"].includes(run.status) && <form action={cancelAutomationRunAction}><input type="hidden" name="automationId" value={data.automation.id}/><input type="hidden" name="runId" value={run.id}/><button className="subtle-button" type="submit">Cancel run</button></form>}{run.status === "awaiting_approval" && <form action={resumeAutomationRunAction}><input type="hidden" name="automationId" value={data.automation.id}/><input type="hidden" name="runId" value={run.id}/><button className="button button-secondary" type="submit">Resume after approval</button></form>}</div></div>{run.result && <p className="stage10-run-result">{run.result}</p>}{run.error && <p className="stage10-run-error">{run.error}</p>}</article>)}</div> : <div className="panel compact-empty"><p>Manual run history will appear here after a real workspace task is run.</p></div>}
+    </section>
+  </div></WorkspaceAppShell>;
+}

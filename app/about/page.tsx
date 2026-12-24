@@ -1,0 +1,5 @@
+import { PublicSite } from "@/components/public-site";
+
+export default function AboutPage() {
+  return <PublicSite current="/about" eyebrow="ABOUT WATCHTOWER" title="Independent control for agentic software." lede="Watchtower is an independent early-access product project exploring how teams can build and operate AI agents with explicit identity, authorization and human oversight."><section className="public-about panel"><h2>What we are building</h2><p>Watchtower aims to provide a control and security layer for AI agents: workspace-scoped identities, policy decisions, approval handling, execution monitoring and audit evidence.</p><p>The product is in private beta preparation. No customer count, production deployment, broad MCP compatibility or hosted execution is claimed here.</p><h2>Contact</h2><p>For early-access and product questions, contact <a href="mailto:hello@watchtower.ai">hello@watchtower.ai</a>. This mailbox must be monitored before external invitations are sent.</p></section></PublicSite>;
+}
