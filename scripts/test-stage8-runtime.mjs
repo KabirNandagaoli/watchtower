@@ -73,5 +73,7 @@ try {
   }
 }
 assert.match(output, /"event":"startup.ready"/);
+assert.match(output, /"event":"health.rate_limit_unavailable"/);
 assert.match(output, /"event":"shutdown.requested"/);
+assert.doesNotMatch(output, /DATABASE_URL|watchtower_local|RATE_LIMIT_SECRET/);
 console.log("Stage 8 runtime checks passed: production preflight without SMTP or beta gates, standalone startup, security headers, generic health failure, and signal shutdown.");

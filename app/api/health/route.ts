@@ -2,14 +2,22 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { productionReadiness } from "@/lib/production-config";
 import { enforceRateLimit, getRequestAddress, RateLimitExceeded } from "@/lib/rate-limit";
+import { writeLog } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+function safeErrorCode(error: unknown) {
+  if (typeof error !== "object" || error === null || !("code" in error)) return "unknown";
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && /^[A-Z0-9_]{1,80}$/.test(code) ? code : "unknown";
+}
 
 export async function GET() {
   try { await enforceRateLimit("api.health", await getRequestAddress(), 120, 60); }
   catch (error) {
     if (error instanceof RateLimitExceeded) return NextResponse.json({ status: "rate_limited" }, { status: 429, headers: { "Cache-Control": "no-store, max-age=0" } });
+    writeLog("error", "health.rate_limit_unavailable", { component: "health", operation: "rate_limit", code: safeErrorCode(error) });
     return NextResponse.json({ status: "unavailable", checks: { database: "unavailable" } }, { status: 503, headers: { "Cache-Control": "no-store, max-age=0" } });
   }
   try {
@@ -37,7 +45,8 @@ export async function GET() {
       status: misconfigured ? 503 : 200,
       headers: { "Cache-Control": "no-store, max-age=0" },
     });
-  } catch {
+  } catch (error) {
+    writeLog("error", "health.database_unavailable", { component: "health", operation: "database_probe", code: safeErrorCode(error) });
     return NextResponse.json({ status: "unavailable", checks: { database: "unavailable" } }, {
       status: 503,
       headers: { "Cache-Control": "no-store, max-age=0" },
