@@ -9,6 +9,7 @@ export const navigation = [
   { label: "Executions", href: "/executions", icon: "executions" },
   { label: "Integrations", href: "/integrations", icon: "integrations" },
   { label: "Security", href: "/security", icon: "security" },
+  { label: "G.O.D. Mode", href: "/god", icon: "security" },
   { label: "Approvals", href: "/approvals", icon: "approvals" },
   { label: "Activity", href: "/activity", icon: "activity" },
   { label: "Feedback", href: "/feedback", icon: "spark" },
