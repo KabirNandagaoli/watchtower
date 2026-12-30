@@ -1,0 +1,15 @@
+import Link from "next/link";
+import { WorkspaceAppShell } from "@/components/workspace-app-shell";
+import { requireWorkspaceContext } from "@/lib/workspace-context";
+
+export default async function GodModePage() {
+ const {context,session}=await requireWorkspaceContext();
+ return <WorkspaceAppShell context={context} session={session} activeSection="G.O.D. Mode"><div className="management-page">
+ <div className="management-heading"><div><p className="eyebrow">GOVERNANCE · ORCHESTRATION · DEFENSE</p><h1>G.O.D. Mode</h1><p className="page-subtitle">An intelligent governance layer for your AI agents.</p></div><span className="status-pill paused">Limited trial · 25 evaluation credits</span></div>
+ <section className="panel" style={{marginBottom:18}}><p className="eyebrow">COMPLEX INTELLIGENCE · SIMPLE CONTROL</p><h2>Human intent at the centre of agent governance.</h2><p className="page-subtitle">G.O.D. is designed to evaluate agent actions against workspace permissions, risk policies and human-defined boundaries. It supports bounded autonomy for permitted low-risk actions and human review for sensitive or unusual requests.</p></section>
+ <div className="security-metrics"><article className="metric-card"><span className="metric-label">Trial evaluation credits</span><strong>25</strong><small>Proposed initial allowance; not yet metered.</small></article><article className="metric-card"><span className="metric-label">Operating modes</span><strong>02</strong><small>Autonomous · Human-supervised</small></article><article className="metric-card"><span className="metric-label">Decision authority</span><strong>Hybrid</strong><small>Existing Watchtower policies remain authoritative.</small></article></div>
+ <div className="security-content-grid"><section className="panel"><p className="eyebrow">AUTONOMOUS MODE</p><h2>Bounded independence</h2><p className="page-subtitle">Agents can proceed only when existing policy permits the action and risk is within approved limits. High-impact actions are not silently auto-approved.</p></section><section className="panel"><p className="eyebrow">HUMAN-SUPERVISED MODE</p><h2>Human authority</h2><p className="page-subtitle">Sensitive, unusual or conflicting requests are routed to the existing approval workflow. Human approval cannot bypass hard security restrictions.</p></section></div>
+ <section className="panel" style={{marginTop:18}}><p className="eyebrow">WATCHTOWER CLOUD</p><h2>Hosted agent infrastructure is coming</h2><p className="page-subtitle">Planned capabilities include managed agent compute, persistent storage, deployments, monitoring and usage-based billing. Cloud execution is not available yet; this is a roadmap, not an active service.</p><Link className="text-link" href="/deployments">Explore deployment management →</Link></section>
+ <p className="page-subtitle" style={{marginTop:16}}>Preview foundation only: behavioural signals, credit metering, persistent mode controls and automated G.O.D. decision enforcement are not yet implemented. Existing Watchtower security policies continue to govern real actions.</p>
+ </div></WorkspaceAppShell>;
+}
