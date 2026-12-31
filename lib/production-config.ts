@@ -28,3 +28,36 @@ export function validateProductionEnvironment() {
 export function productionReadiness() {
   return { environmentConfigured: validateProductionEnvironment().length === 0 };
 }
+
+export function productionConfigurationChecks() {
+  const databaseUrl = process.env.DATABASE_URL;
+  let databaseValid = false;
+  let databaseSsl = false;
+  if (databaseUrl) {
+    try {
+      const url = new URL(databaseUrl);
+      databaseValid = url.protocol === "postgres:" || url.protocol === "postgresql:";
+      databaseSsl = url.searchParams.get("sslmode") === "verify-full";
+    } catch { /* Return boolean diagnostics only. */ }
+  }
+
+  const appUrl = process.env.APP_URL;
+  let appUrlValid = false;
+  if (appUrl) {
+    try {
+      const url = new URL(appUrl);
+      appUrlValid = url.protocol === "https:" && !url.username && !url.password &&
+        !url.search && !url.hash && url.pathname === "/";
+    } catch { /* Return boolean diagnostics only. */ }
+  }
+
+  const secret = process.env.RATE_LIMIT_SECRET ?? "";
+  return {
+    database_url: databaseValid,
+    database_ssl: databaseSsl,
+    app_url: appUrlValid,
+    rate_limit_secret: secret.length >= 32 && secret.trim().length >= 32,
+    trusted_proxy: process.env.TRUST_PROXY_HEADERS === "true",
+  };
+}
+
