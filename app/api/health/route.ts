@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { productionReadiness } from "@/lib/production-config";
+import { productionConfigurationChecks, productionReadiness } from "@/lib/production-config";
 import { enforceRateLimit, getRequestAddress, RateLimitExceeded } from "@/lib/rate-limit";
 import { writeLog } from "@/lib/logger";
 
@@ -41,7 +41,7 @@ export async function GET() {
     const databaseRoleReady = Boolean(security.rows[0]?.role_ok && security.rows[0]?.isolation_ok);
     const ready = productionReadiness();
     const misconfigured = !databaseRoleReady || (process.env.NODE_ENV === "production" && Object.values(ready).some((check) => !check));
-    return NextResponse.json({ status: misconfigured ? "not_ready" : "ok", checks: { database: "ok", database_role: databaseRoleReady ? "restricted" : "invalid", tenant_rls: security.rows[0]?.isolation_ok ? "enabled_and_forced" : "invalid", configuration: misconfigured ? "incomplete" : "ok" } }, {
+    return NextResponse.json({ status: misconfigured ? "not_ready" : "ok", checks: { database: "ok", database_role: databaseRoleReady ? "restricted" : "invalid", tenant_rls: security.rows[0]?.isolation_ok ? "enabled_and_forced" : "invalid", configuration: ready.environmentConfigured ? "ok" : "incomplete", configuration_details: productionConfigurationChecks() } }, {
       status: misconfigured ? 503 : 200,
       headers: { "Cache-Control": "no-store, max-age=0" },
     });
