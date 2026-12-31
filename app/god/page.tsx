@@ -1,27 +1,85 @@
 import Link from "next/link";
+import { resolveApprovalAction } from "@/app/security/actions";
 import { WorkspaceAppShell } from "@/components/workspace-app-shell";
-import { GodImpactReview } from "@/components/god-impact-review";
+import { listApprovalRequests, listAuthorizationDecisions } from "@/lib/security-service";
 import { requireWorkspaceContext } from "@/lib/workspace-context";
 
 export default async function GodModePage() {
   const { context, session } = await requireWorkspaceContext();
-  return <WorkspaceAppShell context={context} session={session} activeSection="G.O.D. Mode">
-    <div className="management-page">
-      <div className="management-heading">
-        <div>
-          <p className="eyebrow">GOVERNANCE · ORCHESTRATION · DEFENSE</p>
-          <h1>G.O.D. Mode</h1>
-          <p className="page-subtitle">Before your agent acts, see who it affects.</p>
+  const [pending, decisions] = await Promise.all([
+    listApprovalRequests(context, "pending"),
+    listAuthorizationDecisions(context, 12),
+  ]);
+
+  return (
+    <WorkspaceAppShell context={context} session={session} activeSection="G.O.D. Mode">
+      <div className="management-page">
+        <div className="management-heading">
+          <div>
+            <p className="eyebrow">GOVERNANCE · ORCHESTRATION · DEFENSE</p>
+            <h1>G.O.D.</h1>
+            <p className="page-subtitle">A clear view of the agent actions that need your attention.</p>
+          </div>
+          <span className="status-pill">{pending.length} pending</span>
         </div>
-        <span className="status-pill paused">Concept prototype</span>
+
+        <section className="approval-section">
+          <div className="section-title">
+            <div><p className="eyebrow">HUMAN REVIEW</p><h2>Needs your decision</h2></div>
+            <Link href="/approvals" className="text-link">All approvals →</Link>
+          </div>
+          {pending.length ? (
+            <div className="approval-request-grid">
+              {pending.map((request: { id: string; action: string; reason: string; agent_name: string | null; requester_name: string | null; created_at: Date }) => (
+                <article className="panel approval-request" key={request.id}>
+                  <div className="approval-request-heading">
+                    <span className="approval-icon">↗</span>
+                    <span className="decision-pill REVIEW">REVIEW</span>
+                  </div>
+                  <h3>{request.action}</h3>
+                  <p>{request.reason.replaceAll("_", " ")}</p>
+                  <div className="approval-request-meta">
+                    <span>Agent</span><strong>{request.agent_name ?? "Unknown agent"}</strong>
+                    <span>Requested by</span><strong>{request.requester_name ?? "Workspace member"}</strong>
+                    <span>Requested</span><strong>{new Date(request.created_at).toLocaleString()}</strong>
+                  </div>
+                  <form action={resolveApprovalAction} className="approval-decision-form">
+                    <input type="hidden" name="id" value={request.id} />
+                    <input name="comment" maxLength={1000} placeholder="Decision note (optional)" aria-label="Decision note" />
+                    <div>
+                      <button className="button button-secondary reject-button" name="outcome" value="rejected" type="submit">Reject</button>
+                      <button className="button button-primary" name="outcome" value="approved" type="submit">Approve</button>
+                    </div>
+                  </form>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <section className="empty-state panel">
+              <span className="empty-icon">✓</span>
+              <h2>Nothing needs your attention</h2>
+              <p>G.O.D. will surface requests here when an agent action requires human approval.</p>
+            </section>
+          )}
+        </section>
+
+        <section className="panel resolved-approvals">
+          <div className="panel-heading"><div><p className="eyebrow">GOVERNANCE LOG</p><h2>Recent decisions</h2></div></div>
+          {decisions.length ? (
+            <div className="decision-list">
+              {decisions.map((item: { id: string; action: string; decision: string; reason: string; agent_name: string | null; created_at: Date }) => (
+                <div className="decision-row" key={item.id}>
+                  <span className={`decision-pill ${item.decision}`}>{item.decision}</span>
+                  <div><strong>{item.action}</strong><small>{item.agent_name ?? "Agent"} · {item.reason.replaceAll("_", " ")}</small></div>
+                  <time>{new Date(item.created_at).toLocaleString()}</time>
+                </div>
+              ))}
+            </div>
+          ) : <p className="panel-empty">No agent decisions have been recorded yet.</p>}
+        </section>
+
+        <p className="page-subtitle">G.O.D. uses Watchtower's existing policy and approval engine. AI-generated explanations do not override policy decisions.</p>
       </div>
-      <GodImpactReview />
-      <section className="panel" style={{ marginTop: 18 }}>
-        <p className="eyebrow">WATCHTOWER CLOUD</p>
-        <h2>Hosted agent infrastructure is coming</h2>
-        <p className="page-subtitle">Planned capabilities include managed agent compute, persistent storage, deployments, monitoring and usage-based billing. Cloud execution is not available yet.</p>
-        <Link className="text-link" href="/deployments">Explore deployment management →</Link>
-      </section>
-    </div>
-  </WorkspaceAppShell>;
+    </WorkspaceAppShell>
+  );
 }
