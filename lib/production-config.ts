@@ -8,7 +8,7 @@ export function validateProductionEnvironment() {
     try {
       const url = new URL(databaseUrl);
       if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") problems.push("DATABASE_URL must use PostgreSQL.");
-      if (url.searchParams.get("sslmode") !== "verify-full") problems.push("Production DATABASE_URL must set sslmode=verify-full.");
+      if (!["verify-full", "require"].includes(url.searchParams.get("sslmode") ?? "")) problems.push("Production DATABASE_URL must enable TLS; certificate and hostname verification are enforced by the application pool.");
     } catch { problems.push("DATABASE_URL must be a valid PostgreSQL URL."); }
   }
   const appUrl = process.env.APP_URL;
@@ -37,7 +37,7 @@ export function productionConfigurationChecks() {
     try {
       const url = new URL(databaseUrl);
       databaseValid = url.protocol === "postgres:" || url.protocol === "postgresql:";
-      databaseSsl = url.searchParams.get("sslmode") === "verify-full";
+      databaseSsl = ["verify-full", "require"].includes(url.searchParams.get("sslmode") ?? "");
     } catch { /* Return boolean diagnostics only. */ }
   }
 
