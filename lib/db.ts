@@ -6,6 +6,9 @@ const globalForPg = globalThis as typeof globalThis & { watchtowerPool?: Pool; w
 
 const pool = globalForPg.watchtowerPool ?? new Pool({
   connectionString: process.env.DATABASE_URL,
+  // Always verify the Neon TLS certificate and hostname in production.
+  // This is enforced even when the provider URL uses sslmode=require.
+  ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: true } : undefined,
   max: 10,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,
