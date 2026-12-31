@@ -1,27 +1,53 @@
 import "server-only";
 
-export function validateProductionEnvironment() {
-  const problems: string[] = [];
+export type ProductionConfigurationChecks = {
+  database_url: boolean;
+  database_ssl: boolean;
+  app_url: boolean;
+  rate_limit_secret: boolean;
+  trusted_proxy: boolean;
+};
+
+export function productionConfigurationChecks(): ProductionConfigurationChecks {
   const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) problems.push("DATABASE_URL is required.");
-  else {
+  let databaseValid = false;
+  let databaseSsl = false;
+  if (databaseUrl) {
     try {
       const url = new URL(databaseUrl);
-      if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") problems.push("DATABASE_URL must use PostgreSQL.");
-      if (url.searchParams.get("sslmode") !== "verify-full") problems.push("Production DATABASE_URL must set sslmode=verify-full.");
-    } catch { problems.push("DATABASE_URL must be a valid PostgreSQL URL."); }
+      databaseValid = url.protocol === "postgres:" || url.protocol === "postgresql:";
+      databaseSsl = url.searchParams.get("sslmode") === "verify-full";
+    } catch { /* Keep diagnostics boolean-only. */ }
   }
+
   const appUrl = process.env.APP_URL;
-  if (!appUrl) problems.push("APP_URL is required.");
-  else {
+  let appUrlValid = false;
+  if (appUrl) {
     try {
       const url = new URL(appUrl);
-      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || url.pathname !== "/") problems.push("Production APP_URL must be a public HTTPS origin without credentials, path, query or fragment.");
-    } catch { problems.push("APP_URL must be a valid HTTPS URL."); }
+      appUrlValid = url.protocol === "https:" && !url.username && !url.password &&
+        !url.search && !url.hash && url.pathname === "/";
+    } catch { /* Keep diagnostics boolean-only. */ }
   }
-  if (!process.env.RATE_LIMIT_SECRET || Buffer.byteLength(process.env.RATE_LIMIT_SECRET, "utf8") < 32) problems.push("RATE_LIMIT_SECRET must contain at least 32 bytes.");
-  if ((process.env.RATE_LIMIT_SECRET ?? "").trim().length < 32) problems.push("RATE_LIMIT_SECRET must contain at least 32 characters.");
-  if (process.env.TRUST_PROXY_HEADERS !== "true") problems.push("Set TRUST_PROXY_HEADERS=true only when a trusted reverse proxy overwrites X-Real-IP before forwarding requests.");
+
+  const secret = process.env.RATE_LIMIT_SECRET ?? "";
+  return {
+    database_url: databaseValid,
+    database_ssl: databaseSsl,
+    app_url: appUrlValid,
+    rate_limit_secret: Buffer.byteLength(secret, "utf8") >= 32 && secret.trim().length >= 32,
+    trusted_proxy: process.env.TRUST_PROXY_HEADERS === "true",
+  };
+}
+
+export function validateProductionEnvironment() {
+  const checks = productionConfigurationChecks();
+  const problems: string[] = [];
+  if (!checks.database_url) problems.push("DATABASE_URL must be a valid PostgreSQL URL.");
+  if (checks.database_url && !checks.database_ssl) problems.push("Production DATABASE_URL must set sslmode=verify-full.");
+  if (!checks.app_url) problems.push("APP_URL must be a public HTTPS origin without credentials, path, query or fragment.");
+  if (!checks.rate_limit_secret) problems.push("RATE_LIMIT_SECRET must contain at least 32 bytes and 32 non-whitespace characters.");
+  if (!checks.trusted_proxy) problems.push("Set TRUST_PROXY_HEADERS=true only when a trusted reverse proxy overwrites X-Real-IP before forwarding requests.");
   return problems;
 }
 
