@@ -7,7 +7,7 @@ import { withDatabaseScope, withWorkspaceDatabaseScope } from "@/lib/db-scope";
 import { evaluateAgentAction } from "@/lib/security-service";
 import { recordGodDecision } from "@/lib/god-service";
 import { randomUUID } from "node:crypto";
-import { ACTION_APPROVAL_TTL_MS, actionFingerprintMatches, fingerprintAction } from "@/lib/action-fingerprint";
+import { ACTION_APPROVAL_TTL_MS, ACTION_FINGERPRINT_VERSION, actionFingerprintMatches, fingerprintAction } from "@/lib/action-fingerprint";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const actionPattern = /^[a-z][a-z0-9_.:-]{0,119}$/;
@@ -95,11 +95,11 @@ export async function evaluateExternalAgentRequest(token: string, input: Externa
       const inserted = await client.query<{ id: string; authorization_request_id: string; action_fingerprint: string }>(
         `INSERT INTO agent_gateway_requests
           (workspace_id,credential_id,agent_id,client_request_id,action,tool_name,action_arguments,target,action_fingerprint,fingerprint_version)
-         VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,1)
+         VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10)
          ON CONFLICT(workspace_id,credential_id,client_request_id) DO NOTHING
          RETURNING id,authorization_request_id,action_fingerprint`,
         [row.workspace_id,row.id,row.agent_id,input.requestId,input.action.trim().toLowerCase(),input.toolName.trim(),
-          JSON.stringify(input.arguments),input.target.trim(),fingerprint]);
+          JSON.stringify(input.arguments),input.target.trim(),fingerprint,ACTION_FINGERPRINT_VERSION]);
       if (inserted.rows[0]) {
         gatewayRequestId = inserted.rows[0].id;
         authRequestId = (await client.query<{ authorization_request_id: string }>(
@@ -161,10 +161,10 @@ export async function evaluateExternalAgentRequest(token: string, input: Externa
       }
       const bound = await db.query(
         `UPDATE approval_requests
-         SET action_fingerprint=$3,fingerprint_version=1,expires_at=now()+($4::int * interval '1 millisecond'),
+         SET action_fingerprint=$3,fingerprint_version=$6,expires_at=now()+($4::int * interval '1 millisecond'),
              required_approver_id=$5
          WHERE workspace_id=$1 AND id=$2 AND status='pending'`,
-        [row.workspace_id,approvalId,fingerprint,ACTION_APPROVAL_TTL_MS,requiredApproverId]);
+        [row.workspace_id,approvalId,fingerprint,ACTION_APPROVAL_TTL_MS,requiredApproverId,ACTION_FINGERPRINT_VERSION]);
       if (bound.rowCount !== 1) throw new Error("Approval could not be bound to the exact external action.");
       approval = (await db.query(
         "SELECT id,status,expires_at,required_approver_id,consumed_at FROM approval_requests WHERE workspace_id=$1 AND id=$2",
