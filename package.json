@@ -20,7 +20,8 @@
     "test:stage9": "node --conditions=react-server --import tsx scripts/test-stage9.ts",
     "test:stage10": "node --conditions=react-server --import tsx scripts/test-stage10.ts",
     "test:stage11-14": "node --conditions=react-server --import tsx scripts/test-stage11-14.ts",
-    "test:stage15": "node --conditions=react-server --import tsx scripts/test-stage15.ts"
+    "test:stage15": "node --conditions=react-server --import tsx scripts/test-stage15.ts",
+    "test:action-fingerprint": "node --conditions=react-server --import tsx scripts/test-action-fingerprint.ts"
   },
   "dependencies": {
     "next": "^15.0.0",
