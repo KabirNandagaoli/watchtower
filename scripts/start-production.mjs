@@ -19,6 +19,7 @@ else try {
 } catch { problems.push("APP_URL must be a valid HTTPS URL."); }
 if (!process.env.RATE_LIMIT_SECRET || Buffer.byteLength(process.env.RATE_LIMIT_SECRET, "utf8") < 32) problems.push("RATE_LIMIT_SECRET must contain at least 32 bytes.");
 if (process.env.TRUST_PROXY_HEADERS !== "true") problems.push("Set TRUST_PROXY_HEADERS=true only when a trusted reverse proxy overwrites X-Real-IP.");
+if (!process.env.ACTION_APPROVAL_SECRET || Buffer.byteLength(process.env.ACTION_APPROVAL_SECRET, "utf8") < 32 || process.env.ACTION_APPROVAL_SECRET.trim().length < 32) problems.push("ACTION_APPROVAL_SECRET must contain at least 32 bytes and 32 non-whitespace characters.");
 if (problems.length) {
   console.error(JSON.stringify({ timestamp: new Date().toISOString(), level: "error", event: "startup.configuration_invalid", problems }));
   process.exit(1);
