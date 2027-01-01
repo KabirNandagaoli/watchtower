@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const ACTION_FINGERPRINT_VERSION = 1;
 export const ACTION_APPROVAL_TTL_MS = 10 * 60 * 1000;
@@ -42,6 +42,7 @@ export function fingerprintAction(input: {
   toolName: string;
   arguments: unknown;
   target: string;
+  action?: string;
 }): string {
   const payload = {
     version: ACTION_FINGERPRINT_VERSION,
@@ -50,8 +51,13 @@ export function fingerprintAction(input: {
     toolName: input.toolName,
     arguments: input.arguments as JsonValue,
     target: input.target,
+    ...(input.action ? { action: input.action } : {}),
   };
-  return createHash("sha256").update(canonicalJson(payload), "utf8").digest("hex");
+  const secret = process.env.ACTION_APPROVAL_SECRET ?? "";
+  if (Buffer.byteLength(secret, "utf8") < 32 || secret.trim().length < 32) {
+    throw new Error("ACTION_APPROVAL_SECRET must contain at least 32 bytes.");
+  }
+  return createHmac("sha256", secret).update(canonicalJson(payload), "utf8").digest("hex");
 }
 
 export function actionFingerprintMatches(expected: string | null, actual: string): boolean {
