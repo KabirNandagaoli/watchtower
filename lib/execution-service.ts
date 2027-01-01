@@ -8,6 +8,7 @@ import { decryptIntegrationCredential } from "@/lib/integrations/credential-cryp
 import { OpenAIProviderAdapter } from "@/lib/integrations/openai-adapter";
 import type { AgentExecutionProvider, AgentTurnInput } from "@/lib/integrations/provider-adapter";
 import { evaluateAgentAction } from "@/lib/security-service";
+import { ACTION_APPROVAL_TTL_MS, actionFingerprintMatches, fingerprintAction } from "@/lib/action-fingerprint";
 import { enforceRateLimit, RateLimitExceeded } from "@/lib/rate-limit";
 import { writeLog } from "@/lib/logger";
 import { executeTaskNote, taskNoteTool, validateTaskNoteArguments } from "@/lib/execution/task-note-tool";
@@ -84,7 +85,7 @@ async function updateExecution(context: WorkspaceContext, executionId: string, s
   finally { client.release(); }
 }
 
-async function persistAction(context: WorkspaceContext, executionId: string, toolName: string, action: string, args: unknown, decision: Awaited<ReturnType<typeof evaluateAgentAction>>) {
+async function persistAction(context: WorkspaceContext, executionId: string, agentId: string, target: string, toolName: string, action: string, args: unknown, decision: Awaited<ReturnType<typeof evaluateAgentAction>>) {
   const status = decision.decision === "ALLOW" ? "approved" : decision.decision === "REVIEW" ? "awaiting_approval" : "blocked";
   const client = await db.connect();
   try {
@@ -96,6 +97,16 @@ async function persistAction(context: WorkspaceContext, executionId: string, too
        SELECT $1, $2, COALESCE(max(sequence), 0) + 1, $3, $4, $5::jsonb, $6, $7, $8
        FROM execution_actions WHERE workspace_id = $1 AND execution_id = $2 RETURNING id`,
       [context.workspaceId, executionId, toolName, action, JSON.stringify(args), decision.id, decision.approvalRequestId, status]);
+    if (decision.approvalRequestId) {
+      const fingerprint = fingerprintAction({ workspaceId: context.workspaceId, agentId, toolName, arguments: args, target });
+      const bound = await client.query(
+        `UPDATE approval_requests SET action_fingerprint = $3, fingerprint_version = 1,
+           expires_at = now() + ($4::int * interval '1 millisecond')
+         WHERE workspace_id = $1 AND id = $2 AND status = 'pending'`,
+        [context.workspaceId, decision.approvalRequestId, fingerprint, ACTION_APPROVAL_TTL_MS],
+      );
+      if (bound.rowCount !== 1) throw new Error("Approval could not be bound to the exact action.");
+    }
     await writeWorkspaceEvent(client, context, { eventType: `execution.action.${decision.decision.toLowerCase()}`, entityType: "agent_execution", entityId: executionId, payload: { action, decision: decision.decision, actionId: saved.rows[0].id, approvalRequestId: decision.approvalRequestId } });
     await client.query("COMMIT");
     return { id: saved.rows[0].id, status };
@@ -135,7 +146,7 @@ async function processTurn(context: WorkspaceContext, run: ExecutionContext, tur
   const decision = await evaluateAgentAction(context, run.agentId, action, randomUUID());
   const parsed = call.name === taskNoteTool.name ? parseToolArguments(call.arguments) : { valid: false as const };
   const effectiveDecision = parsed.valid ? decision : decision.decision === "ALLOW" ? await evaluateAgentAction(context, run.agentId, "tool.invalid_arguments", randomUUID()) : decision;
-  const saved = await persistAction(context, run.executionId, call.name, action, parseArgumentForStorage(call.arguments), effectiveDecision);
+  const saved = await persistAction(context, run.executionId, run.agentId, `task:${run.taskId}`, call.name, action, parseArgumentForStorage(call.arguments), effectiveDecision);
   if (effectiveDecision.decision === "BLOCK" || !parsed.valid) {
     await db.query("UPDATE execution_actions SET status = 'blocked', updated_at = now() WHERE workspace_id = $1 AND id = $2", [context.workspaceId, saved.id]);
     await updateExecution(context, run.executionId, "failed", turn.text || null, "The requested action was blocked by workspace authorization.");
@@ -215,12 +226,24 @@ async function resumeApprovedExecutionImpl(context: WorkspaceContext, executionI
   catch (error) { if (error instanceof RateLimitExceeded) return { ok: false, message: error.message }; throw error; }
   const run = await loadContext(context, executionId);
   if (!run) return { ok: false, message: "Execution not found." };
-  const result = await db.query<{ id: string; action: string; tool_name: string; arguments: unknown; status: string; approval_status: string | null }>(
-    `SELECT x.id, x.action, x.tool_name, x.arguments, x.status, r.status AS approval_status
+  const result = await db.query<{ id: string; action: string; tool_name: string; arguments: unknown; status: string; approval_status: string | null; action_fingerprint: string | null; expires_at: Date | null; consumed_at: Date | null }>(
+    `SELECT x.id, x.action, x.tool_name, x.arguments, x.status, r.status AS approval_status,
+            r.action_fingerprint, r.expires_at, r.consumed_at
      FROM execution_actions x LEFT JOIN approval_requests r ON r.workspace_id = x.workspace_id AND r.id = x.approval_request_id
      WHERE x.workspace_id = $1 AND x.execution_id = $2 ORDER BY x.sequence DESC LIMIT 1`, [context.workspaceId, executionId]);
   const action = result.rows[0];
   if (!action || action.status !== "awaiting_approval" || action.approval_status !== "approved" || run.provider !== "openai") return { ok: false, message: "An approved pending action is required." };
+  let actualFingerprint: string;
+  try {
+    actualFingerprint = fingerprintAction({ workspaceId: context.workspaceId, agentId: run.agentId, toolName: action.tool_name, arguments: action.arguments, target: `task:${run.taskId}` });
+  } catch {
+    return { ok: false, message: "The approved action could not be verified and was blocked." };
+  }
+  if (!actionFingerprintMatches(action.action_fingerprint, actualFingerprint) || !action.expires_at || action.expires_at.getTime() <= Date.now() || action.consumed_at) {
+    await db.query("UPDATE execution_actions SET status = 'blocked', updated_at = now() WHERE workspace_id = $1 AND id = $2 AND status = 'awaiting_approval'", [context.workspaceId, action.id]);
+    await updateExecution(context, executionId, "failed", null, "The approval is expired, already used, or does not match the exact action.");
+    return { ok: false, message: "The approval is expired, already used, or does not match the exact action. The action was blocked." };
+  }
   const parsed = action.tool_name === taskNoteTool.name ? validateTaskNoteArguments(action.arguments) : { valid: false as const };
   if (!parsed.valid) { await updateExecution(context, executionId, "failed", null, "The approved action is invalid."); return { ok: false, message: "The approved action is invalid." }; }
   let decision: Awaited<ReturnType<typeof evaluateAgentAction>>;
@@ -239,6 +262,19 @@ async function resumeApprovedExecutionImpl(context: WorkspaceContext, executionI
     await db.query("UPDATE execution_actions SET status = 'blocked', authorization_decision_id = $3, updated_at = now() WHERE workspace_id = $1 AND id = $2", [context.workspaceId, action.id, decision.id]);
     await updateExecution(context, executionId, "failed", null, "Authorization changed; the action was blocked.");
     return { ok: false, message: "Authorization changed; the action was blocked." };
+  }
+  const consumed = await db.query(
+    `UPDATE approval_requests SET consumed_at = now()
+     WHERE workspace_id = $1 AND id = (
+       SELECT approval_request_id FROM execution_actions WHERE workspace_id = $1 AND id = $2
+     ) AND status = 'approved' AND consumed_at IS NULL AND expires_at > now()
+       AND action_fingerprint = $3`,
+    [context.workspaceId, action.id, actualFingerprint],
+  );
+  if (consumed.rowCount !== 1) {
+    await db.query("UPDATE execution_actions SET status = 'blocked', updated_at = now() WHERE workspace_id = $1 AND id = $2 AND status = 'awaiting_approval'", [context.workspaceId, action.id]);
+    await updateExecution(context, executionId, "failed", null, "Approval could not be consumed safely.");
+    return { ok: false, message: "Approval could not be consumed safely. The action was blocked." };
   }
   await db.query("UPDATE execution_actions SET status = 'approved', authorization_decision_id = $3, updated_at = now() WHERE workspace_id = $1 AND id = $2 AND status = 'awaiting_approval'", [context.workspaceId, action.id, decision.id]);
   await db.query("UPDATE agent_executions SET status = 'running', error = NULL WHERE workspace_id = $1 AND id = $2 AND status = 'awaiting_approval'", [context.workspaceId, executionId]);
