@@ -4,6 +4,7 @@ import { WorkspaceAppShell } from "@/components/workspace-app-shell";
 import { listApprovalRequests, listAuthorizationDecisions } from "@/lib/security-service";
 import { requireWorkspaceContext } from "@/lib/workspace-context";
 import { getGodWorkspaceStatus } from "@/lib/god-service";
+import { setGodOperatingModeAction } from "@/app/god/actions";
 
 export default async function GodModePage() {
   const { context, session } = await requireWorkspaceContext();
@@ -25,6 +26,16 @@ export default async function GodModePage() {
           <span className="status-pill">{pending.length} pending</span>
         </div>
 
+        <section className="panel">
+          <div className="panel-heading"><div><p className="eyebrow">GOVERNANCE CONTROL</p><h2>Operating mode</h2></div><span className="status-pill">{godStatus.settings.operating_mode}</span></div>
+          <p className="page-subtitle">Supervised mode sends medium, high and critical allowed actions for human review. Autonomous mode permits policy-approved low and medium actions, but still holds high and critical actions for human review. Explicit policy blocks always win.</p>
+          {context.role === "owner" ? (
+            <form action={setGodOperatingModeAction} className="evaluate-form">
+              <label>Change operating mode<select name="mode" defaultValue={godStatus.settings.operating_mode}><option value="supervised">Supervised — review medium and higher risk</option><option value="autonomous">Autonomous — review high and critical risk</option></select></label>
+              <button className="button button-primary" type="submit">Save operating mode</button>
+            </form>
+          ) : <p className="panel-empty">Only the workspace owner can change this setting.</p>}
+        </section>
         <section className="security-metrics">
           <article className="metric-card"><span className="metric-label">Operating mode</span><strong>{godStatus.settings.operating_mode === "supervised" ? "Supervised" : "Autonomous"}</strong><small>High-impact actions require review</small></article>
           <article className="metric-card"><span className="metric-label">Trial credits</span><strong>{godStatus.settings.trial_credits}</strong><small>One credit per evaluated request</small></article>
