@@ -41,14 +41,15 @@ export async function GET() {
     const databaseRoleReady = Boolean(security.rows[0]?.role_ok && security.rows[0]?.isolation_ok);
     const configuration = productionConfigurationChecks();
     const ready = productionReadiness();
-    const misconfigured = !databaseRoleReady || (process.env.NODE_ENV === "production" && !ready.environmentConfigured);
+    const enforceProductionConfiguration = process.env.VERCEL_ENV === "production" || (!process.env.VERCEL_ENV && process.env.NODE_ENV === "production");
+    const misconfigured = !databaseRoleReady || (enforceProductionConfiguration && !ready.environmentConfigured);
     return NextResponse.json({
       status: misconfigured ? "not_ready" : "ok",
       checks: {
         database: "ok",
         database_role: databaseRoleReady ? "restricted" : "invalid",
         tenant_rls: security.rows[0]?.isolation_ok ? "enabled_and_forced" : "invalid",
-        configuration: ready.environmentConfigured ? "ok" : "incomplete",
+        configuration: enforceProductionConfiguration ? (ready.environmentConfigured ? "ok" : "incomplete") : "not_required_for_preview",
         configuration_details: configuration,
       },
     }, { status: misconfigured ? 503 : 200, headers: { "Cache-Control": "no-store, max-age=0" } });
