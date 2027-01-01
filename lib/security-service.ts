@@ -321,13 +321,17 @@ async function listApprovalRequestsImpl(context: WorkspaceContext, status: "pend
     `SELECT r.id, r.status, r.comment, r.created_at, r.resolved_at,
             d.action, d.reason, d.decision, d.requested_agent_id, a.name AS agent_name,
             requester.name AS requester_name, resolver.name AS resolver_name,
-            x.tool_name AS execution_tool, x.arguments AS execution_arguments, x.execution_id
+            x.tool_name AS execution_tool, x.arguments AS execution_arguments, x.execution_id,
+            g.tool_name AS external_tool, g.action_arguments AS external_arguments, g.target AS external_target,
+            r.expires_at, r.required_approver_id, approver.name AS required_approver_name
      FROM approval_requests r JOIN authorization_decisions d
        ON d.workspace_id = r.workspace_id AND d.id = r.decision_id
      LEFT JOIN execution_actions x ON x.workspace_id = r.workspace_id AND x.approval_request_id = r.id
+     LEFT JOIN agent_gateway_requests g ON g.workspace_id = d.workspace_id AND g.decision_id = d.id
      LEFT JOIN agents a ON a.workspace_id = d.workspace_id AND a.id = d.agent_id
      LEFT JOIN users requester ON requester.id = r.requested_by
      LEFT JOIN users resolver ON resolver.id = r.resolved_by
+     LEFT JOIN users approver ON approver.id = r.required_approver_id
      WHERE r.workspace_id = $1 AND r.status = $2 ORDER BY r.created_at DESC, r.id DESC`,
     [context.workspaceId, status],
   );
@@ -343,6 +347,7 @@ async function resolveApprovalRequestImpl(context: WorkspaceContext, approvalId:
     const resolved = await client.query<{ id: string; decision_id: string }>(
       `UPDATE approval_requests SET status = $3, resolved_by = $4, resolved_at = now(), comment = $5
        WHERE workspace_id = $1 AND id = $2 AND status = 'pending'
+         AND (required_approver_id IS NULL OR required_approver_id = $4)
        RETURNING id, decision_id`,
       [context.workspaceId, approvalId, outcome, context.userId, comment.trim() || null],
     );
