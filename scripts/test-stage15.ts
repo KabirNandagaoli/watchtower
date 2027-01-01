@@ -13,6 +13,7 @@ async function main() {
   const { createAgent, getAgent, deleteAgent } = await import("../lib/agent-service");
   const { createTask, getTask } = await import("../lib/task-service");
   const { createSecurityPolicy, setAgentPolicyAssignment, evaluateAgentAction, listApprovalRequests, resolveApprovalRequest } = await import("../lib/security-service");
+  process.env.ACTION_APPROVAL_SECRET ??= "stage15-test-action-approval-secret-32-bytes";
   const { createExternalAgentCredential, listExternalAgentCredentials, evaluateExternalAgentRequest } = await import("../lib/external-agent-service");
   const { listProviderConnections } = await import("../lib/integrations/provider-service");
   const { emptyWorkflowDefinition } = await import("../lib/workflow-schema");
@@ -98,11 +99,12 @@ async function main() {
     assert.equal(await resolveApprovalRequest(contextB,review.approvalRequestId!,"approved"),false,"other workspace cannot approve guessed approval ID");
     const credential = await createExternalAgentCredential(contextA,agentA,"Stage 15 test client");
     assert.equal((await listExternalAgentCredentials(contextB,agentA)).length,0,"external credentials remain tenant isolated");
-    const external = await evaluateExternalAgentRequest(credential.token,{requestId:randomUUID(),action:"stage15.unlisted"});
+    const externalInput = {requestId:randomUUID(),action:"stage15.unlisted",toolName:"stage15.unlisted",arguments:{probe:true},target:"workspace:stage15"};
+    const external = await evaluateExternalAgentRequest(credential.token,externalInput);
     assert.equal(external.ok,true,"credential-bound gateway request is evaluated in its originating workspace");
     if(external.ok)assert.equal(external.decision,"BLOCK","unlisted external action fails closed");
     if(process.env.STAGE15_API_BASE_URL){
-      const response=await fetch(new URL("/api/agent-gateway/evaluate",process.env.STAGE15_API_BASE_URL),{method:"POST",headers:{authorization:`Bearer ${credential.token}`,"content-type":"application/json"},body:JSON.stringify({requestId:randomUUID(),action:"stage15.unlisted"})});
+      const response=await fetch(new URL("/api/agent-gateway/evaluate",process.env.STAGE15_API_BASE_URL),{method:"POST",headers:{authorization:`Bearer ${credential.token}`,"content-type":"application/json"},body:JSON.stringify({requestId:randomUUID(),action:"stage15.unlisted",toolName:"stage15.unlisted",arguments:{probe:true},target:"workspace:stage15"})});
       assert.equal(response.status,403,"real gateway API request fails closed through the app role");
       assert.equal((await response.json()).decision,"BLOCK","gateway API returns the actual fail-closed policy result");
     }
