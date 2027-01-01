@@ -10,7 +10,7 @@ function classifyRisk(action: string): GodRisk {
   const value = action.toLowerCase();
   if (/(delete|destroy|transfer|payment|charge|refund|credential|secret|admin|permission|external\.share|data\.export|send\.email)/.test(value)) return "critical";
   if (/(write|update|modify|publish|deploy|execute|file\.share|customer\.update|user\.create)/.test(value)) return "high";
-  if (/(read|list|search|view|status|health)/.test(value)) return "low";
+  if (/(read|list|search|view|status|health|ping)/.test(value)) return "low";
   return "medium";
 }
 
