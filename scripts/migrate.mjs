@@ -51,7 +51,7 @@ try {
       "SELECT version, checksum FROM schema_migrations",
     )).rows.map((row) => [row.version, row.checksum]));
     for (const name of files) {
-      const version = /^(\\d{4})_/.exec(name)?.[1];
+      const version = /^(\d{4})_/.exec(name)?.[1];
       if (!version) throw new Error(`Migration filename does not begin with a four-digit version: ${name}`);
       const contents = await readFile(join(migrationsDir, name), "utf8");
       const checksum = createHash("sha256").update(contents).digest("hex");
