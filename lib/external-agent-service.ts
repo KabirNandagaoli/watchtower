@@ -51,7 +51,7 @@ export type ExternalAgentActionInput = {
 function validActionInput(input: ExternalAgentActionInput) {
   return uuid.test(input.requestId) &&
     actionPattern.test(input.action) &&
-    actionPattern.test(input.toolName) &&
+    actionPattern.test(input.toolName) && input.action.trim().toLowerCase() === input.toolName.trim().toLowerCase() &&
     typeof input.target === "string" && input.target.trim().length > 0 && input.target.length <= 512 &&
     Boolean(input.arguments) && typeof input.arguments === "object" && !Array.isArray(input.arguments);
 }
