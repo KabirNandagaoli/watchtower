@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "pnpm test:action-fingerprint && next build",
+    "build": "pnpm test:action-fingerprint && pnpm test:sdk && next build",
     "start": "node scripts/start-production.mjs",
     "lint": "next lint",
     "db:up": "bash scripts/start-local-postgres.sh",
@@ -21,7 +21,8 @@
     "test:stage10": "node --conditions=react-server --import tsx scripts/test-stage10.ts",
     "test:stage11-14": "node --conditions=react-server --import tsx scripts/test-stage11-14.ts",
     "test:stage15": "node --conditions=react-server --import tsx scripts/test-stage15.ts",
-    "test:action-fingerprint": "node --conditions=react-server --import tsx scripts/test-action-fingerprint.ts"
+    "test:action-fingerprint": "node --conditions=react-server --import tsx scripts/test-action-fingerprint.ts",
+    "test:sdk": "node --conditions=react-server --import tsx scripts/test-watchtower-sdk.ts"
   },
   "dependencies": {
     "next": "^15.0.0",
