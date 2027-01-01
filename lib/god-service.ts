@@ -42,9 +42,9 @@ export async function recordGodDecision(input: {
     if (credits <= 0) {
       outcome = "block";
       rationale = "god_trial_credits_exhausted";
-    } else if ((risk === "high" || risk === "critical") && outcome === "allow") {
+    } else if (outcome === "allow" && (risk === "high" || risk === "critical" || (mode === "supervised" && risk === "medium"))) {
       outcome = "review";
-      rationale = mode === "supervised" ? "god_supervised_high_impact_action" : "god_high_impact_action_requires_human_review";
+      rationale = mode === "supervised" ? "god_supervised_review_required" : "god_autonomous_high_impact_review_required";
     }
     const charged = credits > 0 ? 1 : 0;
     await client.query("UPDATE god_workspace_settings SET trial_credits=trial_credits-$2, updated_at=now() WHERE workspace_id=$1", [input.workspaceId, charged]);
@@ -87,4 +87,12 @@ export async function getGodWorkspaceStatus(context: WorkspaceContext) {
     db.query("SELECT id,agent_id,action,risk_level,outcome,rationale,credits_charged,created_at FROM god_decisions WHERE workspace_id=$1 ORDER BY created_at DESC,id DESC LIMIT 30", [context.workspaceId]),
   ]);
   return { settings: settings.rows[0], decisions: decisions.rows };
+}
+
+export async function setGodOperatingMode(context: WorkspaceContext, mode: GodMode) {
+  await authorizeWorkspaceMember(context.userId, context.workspaceId);
+  if (context.role !== "owner") throw new Error("Only workspace owners may change G.O.D. operating mode.");
+  if (mode !== "supervised" && mode !== "autonomous") throw new Error("Invalid G.O.D. operating mode.");
+  await db.query("INSERT INTO god_workspace_settings(workspace_id,operating_mode) VALUES($1,$2) ON CONFLICT(workspace_id) DO UPDATE SET operating_mode=EXCLUDED.operating_mode,updated_at=now()", [context.workspaceId, mode]);
+  await db.query("INSERT INTO workspace_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,payload) VALUES($1,$2,$3,$4,$1,$5::jsonb)", [context.workspaceId, context.userId, "god.mode.updated", "god_workspace_settings", JSON.stringify({ operatingMode: mode })]);
 }
