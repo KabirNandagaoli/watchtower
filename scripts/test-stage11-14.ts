@@ -10,7 +10,9 @@ async function main() {
   const { createAgent, getAgent } = await import("../lib/agent-service");
   const { createTask, getTask } = await import("../lib/task-service");
   const { createSecurityPolicy, setAgentPolicyAssignment, evaluateAgentAction } = await import("../lib/security-service");
-  const { createExternalAgentCredential, listExternalAgentCredentials, revokeExternalAgentCredential, evaluateExternalAgentRequest } = await import("../lib/external-agent-service");
+  process.env.ACTION_APPROVAL_SECRET ??= "stage11-test-action-approval-secret-32-bytes";
+  const { createExternalAgentCredential, listExternalAgentCredentials, revokeExternalAgentCredential, evaluateExternalAgentRequest, consumeExternalAgentApproval } = await import("../lib/external-agent-service");
+  const { resolveApprovalRequest } = await import("../lib/security-service");
   const { runDemoScenario, createDemoWorkspace } = await import("../lib/demo-service");
   const { getBetaAnalytics } = await import("../lib/beta-service");
   const suffix = Date.now();
@@ -42,7 +44,7 @@ async function main() {
     await assert.rejects(() => getAgent({ ...contextA, userId: users[1] }, agentId), WorkspaceAccessDenied, "membership is rechecked server-side");
     const policyId = await createSecurityPolicy(contextA, { name: "DEMO · test rules", description: "policy integration regression", isActive: true, rules: [
       { action: "demo.allowed_action", decision: "allow" }, { action: "demo.blocked_action", decision: "block" },
-      { action: "demo.approval_required", decision: "review" }, { action: "external.ping", decision: "allow" },
+      { action: "demo.approval_required", decision: "review" }, { action: "external.ping", decision: "allow" }, { action: "external.share", decision: "allow" },
     ] });
     assert.equal(await setAgentPolicyAssignment(contextA, agentId, policyId, true), true);
     const baseline = await getBetaAnalytics(users[0]);
@@ -57,21 +59,43 @@ async function main() {
     await assert.rejects(() => runDemoScenario(contextA, "external.unregistered_action" as never), /Unknown demo scenario/);
 
     const issued = await createExternalAgentCredential(contextA, agentId, "Developer test client");
-    const malformed = await evaluateExternalAgentRequest(issued.token, { requestId: "not-a-uuid", action: "external.ping" });
+    const malformed = await evaluateExternalAgentRequest(issued.token, { requestId: "not-a-uuid", action: "external.ping", toolName: "external.ping", arguments: {}, target: "agent:task-1" });
     assert.equal(malformed.ok, false, "malformed gateway input is rejected before authorization");
     if (!malformed.ok) assert.equal(malformed.status, 400);
     const listed = await listExternalAgentCredentials(contextA, agentId) as Array<Record<string, unknown>>;
     assert.equal(listed.length, 1);
     assert.equal("token" in listed[0] || "token_hash" in listed[0], false, "credential listing omits token and token hash");
     const requestId = randomUUID();
-    const external = await evaluateExternalAgentRequest(issued.token, { requestId, action: "external.ping" });
+    const externalInput = { requestId, action: "external.ping", toolName: "external.ping", arguments: { query: "status" }, target: "workspace:status" };
+    const external = await evaluateExternalAgentRequest(issued.token, externalInput);
     assert.equal(external.ok, true);
-    if (external.ok) { assert.equal(external.decision, "ALLOW"); assert.equal(external.execution, "not_requested"); }
-    const replay = await evaluateExternalAgentRequest(issued.token, { requestId, action: "external.ping" });
+    if (external.ok) { assert.equal(external.decision, "ALLOW"); assert.equal(external.execution, "authorized"); }
+    const replay = await evaluateExternalAgentRequest(issued.token, externalInput);
     assert.equal(replay.ok && replay.duplicate, true, "gateway replay returns recorded decision");
-    const mismatchedReplay = await evaluateExternalAgentRequest(issued.token, { requestId, action: "external.other" });
+    const mismatchedReplay = await evaluateExternalAgentRequest(issued.token, { ...externalInput, action: "external.other", toolName: "external.other" });
     assert.equal(mismatchedReplay.ok, false);
     if (!mismatchedReplay.ok) assert.equal(mismatchedReplay.status, 409);
+    const approvalRequestId = randomUUID();
+    const approvalInput = {
+      requestId: approvalRequestId, action: "external.share", toolName: "external.share",
+      arguments: { fileId: "file-123", recipient: "reviewer@example.test" }, target: "workspace-file:file-123",
+    };
+    const pendingExternal = await evaluateExternalAgentRequest(issued.token, approvalInput);
+    assert.equal(pendingExternal.ok, true);
+    if (pendingExternal.ok) {
+      assert.equal(pendingExternal.decision, "REVIEW", "critical external share requires human review");
+      assert.ok(pendingExternal.approval?.id, "external review creates a bound approval request");
+      const altered = await consumeExternalAgentApproval(issued.token, { ...approvalInput, arguments: { fileId: "file-123", recipient: "attacker@example.test" } });
+      assert.equal(altered.ok, false, "changed arguments cannot consume the original approval");
+      if (pendingExternal.approval?.id) {
+        assert.equal(await resolveApprovalRequest(contextA, pendingExternal.approval.id, "approved"), true, "named workspace owner can approve the action");
+        const permit = await consumeExternalAgentApproval(issued.token, approvalInput);
+        assert.equal(permit.ok, true, "exact approved action receives a one-time execution authorization");
+        if (permit.ok) assert.equal(permit.execution, "authorized_once");
+        const replayedPermit = await consumeExternalAgentApproval(issued.token, approvalInput);
+        assert.equal(replayedPermit.ok, false, "a consumed approval cannot be replayed");
+      }
+    }
     const { POST: gatewayPost } = await import("../app/api/agent-gateway/evaluate/route");
     const oversizedStream = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new Uint8Array(16_385)); controller.close(); } });
     const oversizedRequest = new Request("http://watchtower.test/api/agent-gateway/evaluate", { method: "POST", body: oversizedStream, duplex: "half" } as RequestInit & { duplex: "half" });
@@ -80,7 +104,7 @@ async function main() {
     assert.equal(await revokeExternalAgentCredential(contextB, issued.id), false, "other workspace cannot revoke credential");
     const revoked = await revokeExternalAgentCredential(contextA, issued.id);
     assert.equal(revoked, true);
-    assert.equal((await evaluateExternalAgentRequest(issued.token, { requestId: randomUUID(), action: "external.ping" })).ok, false, "revoked credential stops working");
+    assert.equal((await evaluateExternalAgentRequest(issued.token, { requestId: randomUUID(), action: "external.ping", toolName: "external.ping", arguments: {}, target: "workspace:status" })).ok, false, "revoked credential stops working");
     const after = await getBetaAnalytics(users[0]);
     for (const key of ["active_workspaces", "agents_created", "tasks_created", "executions_started", "executions_completed"] as const) assert.equal(after[key], baseline[key], `demo records must be excluded from ${key}`);
 
@@ -88,7 +112,7 @@ async function main() {
     const rls = await db.query<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>("SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname = ANY($1::text[]) ORDER BY c.relname", [tenantTables]);
     assert.equal(rls.rows.length, tenantTables.length, "RLS audit found every expected tenant table");
     for (const table of rls.rows) assert.ok(table.relrowsecurity && table.relforcerowsecurity, `${table.relname} must have RLS enabled and forced`);
-    console.log("Stage 11–14 tests passed: app-level cross-workspace denial, demo policy decisions and approvals, analytics exclusion, credential secrecy/revocation, and external-gateway idempotency.");
+    console.log("Stage 11–14 tests passed: app-level cross-workspace denial, demo policy decisions and approvals, analytics exclusion, credential secrecy/revocation, external-gateway idempotency, exact-action binding, named approval, and single-use consumption.");
     console.log(`RLS catalog: ${rls.rows.length}/${tenantTables.length} workspace tables have RLS ENABLE and FORCE (catalog check only; Stage 15 exercises policies under watchtower_app).`);
   } finally {
     if (workspaces.length) await db.query("DELETE FROM workspaces WHERE id=ANY($1::uuid[])", [workspaces]);
