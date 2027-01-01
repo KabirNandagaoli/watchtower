@@ -45,16 +45,23 @@ async function main() {
     response({ ok: true, execution: "authorized_once", executionPermit: permit }),
   ];
   const paths: string[] = [];
+  let observedRequestId = "";
   let reviewedExecution: unknown;
   const reviewClient = new WatchtowerClient({
     baseUrl: "https://watchtower.example/",
     credential,
     pollIntervalMs: 100,
     approvalTimeoutMs: 2000,
-    fetcher: async (input) => {
+    fetcher: async (input, init) => {
       paths.push(String(input));
+      if (String(input).endsWith("/evaluate") && !observedRequestId) {
+        observedRequestId = JSON.parse(String(init?.body)).requestId;
+      }
       const next = queued.shift();
       if (!next) throw new Error("Unexpected extra gateway request.");
+      if (String(input).endsWith("/consume")) {
+        return response({ ok: true, execution: "authorized_once", executionPermit: { ...permit, requestId: observedRequestId } });
+      }
       return next;
     },
   });
