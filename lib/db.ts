@@ -4,8 +4,20 @@ import { currentDatabaseScope } from "@/lib/db-scope";
 
 const globalForPg = globalThis as typeof globalThis & { watchtowerPool?: Pool; watchtowerPoolShutdownHooks?: boolean };
 
+const productionDatabaseUrl = process.env.DATABASE_URL && process.env.NODE_ENV === "production"
+  ? (() => {
+      const url = new URL(process.env.DATABASE_URL!);
+      // pg-connection-string otherwise lets sslmode=require override the
+      // explicit TLS options below with certificate verification disabled.
+      for (const key of ["sslmode", "ssl", "sslcert", "sslkey", "sslrootcert"]) url.searchParams.delete(key);
+      return url.toString();
+    })()
+  : process.env.DATABASE_URL;
+
 const pool = globalForPg.watchtowerPool ?? new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: productionDatabaseUrl,
+  // Always verify the Neon TLS certificate and hostname in production.
+  ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: true } : undefined,
   max: 10,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,
