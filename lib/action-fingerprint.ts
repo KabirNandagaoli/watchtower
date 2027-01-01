@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-export const ACTION_FINGERPRINT_VERSION = 1;
+export const ACTION_FINGERPRINT_VERSION = 2;
 export const ACTION_APPROVAL_TTL_MS = 10 * 60 * 1000;
 
 type JsonPrimitive = null | boolean | number | string;
