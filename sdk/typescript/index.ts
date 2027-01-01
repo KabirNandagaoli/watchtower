@@ -49,6 +49,13 @@ export type WatchtowerClientOptions = {
   approvalTimeoutMs?: number;
 };
 
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
+}
+
 export class WatchtowerClient {
   private readonly baseUrl: string;
   private readonly credential: string;
@@ -141,6 +148,10 @@ export class WatchtowerClient {
           throw new WatchtowerAuthorizationError(consumed.error ?? consumed.reason ?? "The approved action could not be consumed safely.");
         }
         const permit = consumed.executionPermit;
+        if (permit.requestId !== payload.requestId || permit.toolName !== call.toolName ||
+            permit.target !== call.target || canonicalJson(permit.arguments) !== canonicalJson(call.arguments)) {
+          throw new WatchtowerAuthorizationError("The execution permit does not match the exact proposed tool call.");
+        }
         const result = await execute({ toolName: permit.toolName, arguments: permit.arguments, target: permit.target });
         return { decision: "REVIEW", result, requestId: payload.requestId };
       }
