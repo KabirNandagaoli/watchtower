@@ -94,4 +94,4 @@ async function main() {
   console.log("Watchtower SDK tests passed: allow, human approval, exact permit handoff and block-before-execution.");
 }
 
-await main();
+void main().catch((error) => { console.error(error); process.exitCode = 1; });
