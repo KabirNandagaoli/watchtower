@@ -8,7 +8,7 @@ import { decryptIntegrationCredential } from "@/lib/integrations/credential-cryp
 import { OpenAIProviderAdapter } from "@/lib/integrations/openai-adapter";
 import type { AgentExecutionProvider, AgentTurnInput } from "@/lib/integrations/provider-adapter";
 import { evaluateAgentAction } from "@/lib/security-service";
-import { ACTION_APPROVAL_TTL_MS, actionFingerprintMatches, fingerprintAction } from "@/lib/action-fingerprint";
+import { ACTION_APPROVAL_TTL_MS, ACTION_FINGERPRINT_VERSION, actionFingerprintMatches, fingerprintAction } from "@/lib/action-fingerprint";
 import { enforceRateLimit, RateLimitExceeded } from "@/lib/rate-limit";
 import { writeLog } from "@/lib/logger";
 import { executeTaskNote, taskNoteTool, validateTaskNoteArguments } from "@/lib/execution/task-note-tool";
@@ -100,10 +100,10 @@ async function persistAction(context: WorkspaceContext, executionId: string, age
     if (decision.approvalRequestId) {
       const fingerprint = fingerprintAction({ workspaceId: context.workspaceId, agentId, toolName, arguments: args, target });
       const bound = await client.query(
-        `UPDATE approval_requests SET action_fingerprint = $3, fingerprint_version = 1,
+        `UPDATE approval_requests SET action_fingerprint = $3, fingerprint_version = $5,
            expires_at = now() + ($4::int * interval '1 millisecond')
          WHERE workspace_id = $1 AND id = $2 AND status = 'pending'`,
-        [context.workspaceId, decision.approvalRequestId, fingerprint, ACTION_APPROVAL_TTL_MS],
+        [context.workspaceId, decision.approvalRequestId, fingerprint, ACTION_APPROVAL_TTL_MS, ACTION_FINGERPRINT_VERSION],
       );
       if (bound.rowCount !== 1) throw new Error("Approval could not be bound to the exact action.");
     }
@@ -258,10 +258,10 @@ async function resumeApprovedExecutionImpl(context: WorkspaceContext, executionI
     if (decision.decision === "REVIEW" && decision.approvalRequestId) {
       const fingerprint = fingerprintAction({ workspaceId: context.workspaceId, agentId: run.agentId, toolName: action.tool_name, arguments: action.arguments, target: `task:${run.taskId}` });
       const bound = await db.query(
-        `UPDATE approval_requests SET action_fingerprint = $3, fingerprint_version = 1,
+        `UPDATE approval_requests SET action_fingerprint = $3, fingerprint_version = $5,
            expires_at = now() + ($4::int * interval '1 millisecond')
          WHERE workspace_id = $1 AND id = $2 AND status = 'pending'`,
-        [context.workspaceId, decision.approvalRequestId, fingerprint, ACTION_APPROVAL_TTL_MS],
+        [context.workspaceId, decision.approvalRequestId, fingerprint, ACTION_APPROVAL_TTL_MS, ACTION_FINGERPRINT_VERSION],
       );
       if (bound.rowCount !== 1) {
         await updateExecution(context, executionId, "failed", null, "A fresh approval could not be bound to the exact action.");
