@@ -33,6 +33,28 @@ pnpm test:stage15
 pnpm build
 ```
 
+## External agent action-bound approvals
+
+External agents must submit the full proposed tool call to `POST /api/agent-gateway/evaluate` using their Watchtower bearer credential:
+
+```json
+{
+  "requestId": "a unique UUID for this proposed call",
+  "action": "external.share",
+  "toolName": "files.share",
+  "arguments": { "fileId": "file-123", "recipient": "reviewer@example.com" },
+  "target": "workspace-file:file-123"
+}
+```
+
+The gateway fingerprints the workspace, agent, policy action, tool name, canonical JSON arguments and target with HMAC-SHA-256. Reusing a request ID with a different payload is rejected. If the decision is `REVIEW`, the approval inbox displays the exact proposed call. High/critical actions are bound to the workspace owner as the named approver. Approvals expire after ten minutes.
+
+After a human approves, an integration adapter must call `POST /api/agent-gateway/consume` with the same request payload immediately before invoking the tool. The endpoint rechecks the current workspace policy, verifies the exact fingerprint, checks expiry and named-approver identity, and atomically consumes the approval once. It returns the exact tool call in `executionPermit`; the adapter must execute only that returned call without substituting or modifying any field.
+
+**Important boundary:** Watchtower's external gateway does not execute arbitrary third-party tools itself. Enforcement at the external tool boundary therefore depends on the framework adapter calling `/consume` immediately before execution and using only the returned exact call. An agent that bypasses or ignores its adapter can bypass this integration; do not describe this as a universal network-level execution proxy.
+
+`ACTION_APPROVAL_SECRET` must be a separately generated random secret of at least 32 bytes. Without it, action fingerprint creation fails closed.
+
 ## Environment variables
 
 | Variable | Required | Purpose |
@@ -42,24 +64,25 @@ pnpm build
 | `APP_URL` | Yes | Public application origin. Must be HTTPS in production. |
 | `INTEGRATION_ENCRYPTION_KEY` | Optional | 32-byte AES-256-GCM key, encoded as 64 hex characters or canonical base64. Needed only to save provider credentials. |
 | `RATE_LIMIT_SECRET` | Mandatory in production | Random secret of at least 32 bytes used to HMAC rate-limit subjects and addresses before storing them. |
+| `ACTION_APPROVAL_SECRET` | Mandatory wherever action-bound approvals are used; mandatory in production | Independent random secret of at least 32 bytes used to HMAC exact tool-call fingerprints. Never reuse `RATE_LIMIT_SECRET`. |
 | `TRUST_PROXY_HEADERS` | Mandatory in production | Must be `true` only behind a trusted proxy that overwrites `X-Real-IP`; the proxy must be the only public path to the app. |
 | `PORT` | Optional | HTTP listen port; defaults to `3000`. Terminate public TLS at the trusted proxy. |
 | `ALLOW_PRODUCTION_MIGRATIONS` | Migration command only | Set to `true` for the explicit production migration step. It is not needed by the running app. |
 | `BETA_ADMIN_EMAILS` | Optional | Comma-separated account emails for retained private beta administration tools. Not required for trial signup or workspace creation. |
 
-Generate encryption and rate-limit keys independently:
+Generate encryption, rate-limit and action-approval keys independently:
 
 ```sh
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 ```
 
-Keep both values in a deployment secret manager or similarly access-controlled store. Back them up separately from PostgreSQL. Losing `INTEGRATION_ENCRYPTION_KEY` makes saved provider credentials unrecoverable. Do not copy either key into the database, image, source control, application logs or backups stored beside the database.
+Keep all three values in a deployment secret manager or similarly access-controlled store. Back them up separately from PostgreSQL. Losing `INTEGRATION_ENCRYPTION_KEY` makes saved provider credentials unrecoverable. Do not copy either key into the database, image, source control, application logs or backups stored beside the database.
 
 ## Production deployment
 
 ### Vercel public product trial
 
-The trial's minimum Vercel runtime variables are `DATABASE_URL`, `APP_URL`, `RATE_LIMIT_SECRET`, and `TRUST_PROXY_HEADERS=true` when Vercel's trusted ingress overwrites `X-Real-IP`. Use the restricted `watchtower_app` Neon role for runtime traffic, preferably Neon’s pooled (`-pooler`) endpoint, and set `sslmode=verify-full`. `INTEGRATION_ENCRYPTION_KEY` is optional until provider credentials are enabled. SMTP, `BETA_ACCESS_MODE`, and `BETA_ADMIN_EMAILS` are not required for public signup or workspace creation. The Vercel Next.js runtime does not use the standalone container startup command; use `/api/health` to check the live runtime's environment, database connection, app-role restrictions and RLS state.
+The trial's minimum Vercel runtime variables are `DATABASE_URL`, `APP_URL`, `RATE_LIMIT_SECRET`, `ACTION_APPROVAL_SECRET`, and `TRUST_PROXY_HEADERS=true` when Vercel's trusted ingress overwrites `X-Real-IP`. Use the restricted `watchtower_app` Neon role for runtime traffic, preferably Neon’s pooled (`-pooler`) endpoint, and set `sslmode=verify-full`. `INTEGRATION_ENCRYPTION_KEY` is optional until provider credentials are enabled. SMTP, `BETA_ACCESS_MODE`, and `BETA_ADMIN_EMAILS` are not required for public signup or workspace creation. The Vercel Next.js runtime does not use the standalone container startup command; use `/api/health` to check the live runtime's environment, database connection, app-role restrictions and RLS state.
 
 Use `MIGRATION_DATABASE_URL` only in a controlled one-off migration runner, never as a Vercel runtime variable. The code changes for the public trial add no schema migration. A database that lacks the complete current schema needs migrations `0001`–`0019` before dashboard features work. Do not apply them blindly: migration `0005` copies task history into workspace events and then drops `task_history`. Inspect the existing Neon migration ledger and data and take a backup before deciding whether any migration is safe to run.
 
