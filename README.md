@@ -31,6 +31,7 @@ pnpm test:stage10
 pnpm test:stage11-14
 pnpm test:stage15
 pnpm test:action-fingerprint
+pnpm test:sdk
 pnpm build
 ```
 
@@ -55,6 +56,34 @@ After a human approves, an integration adapter must call `POST /api/agent-gatewa
 **Important boundary:** Watchtower's external gateway does not execute arbitrary third-party tools itself. Enforcement at the external tool boundary therefore depends on the framework adapter calling `/consume` immediately before execution and using only the returned exact call. An agent that bypasses or ignores its adapter can bypass this integration; do not describe this as a universal network-level execution proxy.
 
 `ACTION_APPROVAL_SECRET` must be a separately generated random secret of at least 32 bytes. Without it, action fingerprint creation fails closed.
+
+### TypeScript execution adapter
+
+The framework-neutral adapter source is in `sdk/typescript/index.ts`. It wraps a tool execution callback without replacing the agent framework:
+
+```ts
+import { WatchtowerClient } from "./sdk/typescript/index";
+
+const watchtower = new WatchtowerClient({
+  baseUrl: process.env.WATCHTOWER_URL!,
+  credential: process.env.WATCHTOWER_CREDENTIAL!,
+});
+
+const result = await watchtower.authorizeAndExecute(
+  {
+    action: "external.share",
+    toolName: "external.share",
+    arguments: { fileId: "file-123", recipient: "reviewer@example.test" },
+    target: "workspace-file:file-123",
+  },
+  async (authorizedCall) => {
+    // Invoke your existing framework/tool using ONLY these returned values.
+    return existingTool.execute(authorizedCall.arguments);
+  },
+);
+```
+
+For `REVIEW`, the adapter polls the idempotent evaluation request until the human decision is recorded, consumes the approval immediately before calling the tool, and hands the exact approved tool/arguments/target to the callback. A consumed approval is not retried if the downstream tool fails; request a new approval. The callback is the integration boundary: do not ignore or replace its `authorizedCall` values.
 
 ## Environment variables
 
