@@ -1,3 +1,11 @@
+ALTER TABLE approval_requests
+  DROP CONSTRAINT approval_fingerprint_version_valid,
+  ADD CONSTRAINT approval_fingerprint_version_valid
+    CHECK (fingerprint_version IS NULL OR fingerprint_version IN (1, 2));
+
+COMMENT ON COLUMN approval_requests.action_fingerprint IS
+  'HMAC-SHA-256 fingerprint of the exact workspace, agent, policy action, tool, canonical arguments and target approved by a human.';
+
 ALTER TABLE agent_gateway_requests
   ADD COLUMN tool_name text,
   ADD COLUMN action_arguments jsonb,
@@ -15,7 +23,7 @@ ALTER TABLE agent_gateway_requests
   ADD CONSTRAINT gateway_action_fingerprint_format
     CHECK (action_fingerprint IS NULL OR action_fingerprint ~ '^[a-f0-9]{64}$'),
   ADD CONSTRAINT gateway_fingerprint_version_valid
-    CHECK (fingerprint_version IS NULL OR fingerprint_version = 1);
+    CHECK (fingerprint_version IS NULL OR fingerprint_version = 2);
 
 COMMENT ON COLUMN agent_gateway_requests.action_fingerprint IS
   'HMAC-SHA-256 fingerprint binding the exact external tool call to its workspace, agent, policy action and target.';
