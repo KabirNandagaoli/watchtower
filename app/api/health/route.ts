@@ -26,7 +26,7 @@ export async function GET() {
         'workspaces','workspace_memberships','workspace_events','workspace_jobs','workspace_invitations','workspace_feedback','workspace_runtime_settings',
         'agents','tasks','task_notes','security_policies','security_policy_versions','policy_agent_assignments','authorization_decisions','approval_requests',
         'provider_connections','workspace_tools','agent_executions','execution_actions','workflows','automations','automation_runs','cloud_deployments',
-        'external_agent_credentials','agent_gateway_requests','early_access_applications','admin_audit_events'
+        'external_agent_credentials','agent_gateway_requests','god_workspace_settings','god_decisions','early_access_applications','admin_audit_events'
       ])), table_status AS (
         SELECT required_tables.name, c.oid IS NOT NULL AS exists,
                c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced,
