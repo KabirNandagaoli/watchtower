@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "pnpm test:action-fingerprint && next build",
     "start": "node scripts/start-production.mjs",
     "lint": "next lint",
     "db:up": "bash scripts/start-local-postgres.sh",
