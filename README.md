@@ -41,7 +41,7 @@ External agents must submit the full proposed tool call to `POST /api/agent-gate
 {
   "requestId": "a unique UUID for this proposed call",
   "action": "external.share",
-  "toolName": "files.share",
+  "toolName": "external.share",
   "arguments": { "fileId": "file-123", "recipient": "reviewer@example.com" },
   "target": "workspace-file:file-123"
 }
