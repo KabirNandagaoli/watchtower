@@ -3,12 +3,14 @@ import { resolveApprovalAction } from "@/app/security/actions";
 import { WorkspaceAppShell } from "@/components/workspace-app-shell";
 import { listApprovalRequests, listAuthorizationDecisions } from "@/lib/security-service";
 import { requireWorkspaceContext } from "@/lib/workspace-context";
+import { getGodWorkspaceStatus } from "@/lib/god-service";
 
 export default async function GodModePage() {
   const { context, session } = await requireWorkspaceContext();
-  const [pending, decisions] = await Promise.all([
+  const [pending, decisions, godStatus] = await Promise.all([
     listApprovalRequests(context, "pending"),
     listAuthorizationDecisions(context, 12),
+    getGodWorkspaceStatus(context),
   ]);
 
   return (
@@ -23,6 +25,25 @@ export default async function GodModePage() {
           <span className="status-pill">{pending.length} pending</span>
         </div>
 
+        <section className="security-metrics">
+          <article className="metric-card"><span className="metric-label">Operating mode</span><strong>{godStatus.settings.operating_mode === "supervised" ? "Supervised" : "Autonomous"}</strong><small>High-impact actions require review</small></article>
+          <article className="metric-card"><span className="metric-label">Trial credits</span><strong>{godStatus.settings.trial_credits}</strong><small>One credit per evaluated request</small></article>
+          <article className="metric-card"><span className="metric-label">G.O.D. decisions</span><strong>{godStatus.decisions.length}</strong><small>Latest 30 recorded decisions</small></article>
+        </section>
+        <section className="panel resolved-approvals">
+          <div className="panel-heading"><div><p className="eyebrow">G.O.D. GOVERNANCE LOG</p><h2>G.O.D. decisions</h2></div></div>
+          {godStatus.decisions.length ? (
+            <div className="decision-list">
+              {godStatus.decisions.map((item: { id: string; action: string; risk_level: string; outcome: string; rationale: string; created_at: Date }) => (
+                <div className="decision-row" key={item.id}>
+                  <span className={`decision-pill ${item.outcome.toUpperCase()}`}>{item.outcome.toUpperCase()}</span>
+                  <div><strong>{item.action}</strong><small>{item.risk_level} risk · {item.rationale.replaceAll("_", " ")}</small></div>
+                  <time>{new Date(item.created_at).toLocaleString()}</time>
+                </div>
+              ))}
+            </div>
+          ) : <p className="panel-empty">No G.O.D. decisions recorded yet. The log populates when an external agent request reaches the gateway.</p>}
+        </section>
         <section className="approval-section">
           <div className="section-title">
             <div><p className="eyebrow">HUMAN REVIEW</p><h2>Needs your decision</h2></div>
