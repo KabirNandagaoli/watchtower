@@ -30,6 +30,7 @@ pnpm test:stage9
 pnpm test:stage10
 pnpm test:stage11-14
 pnpm test:stage15
+pnpm test:action-fingerprint
 pnpm build
 ```
 
