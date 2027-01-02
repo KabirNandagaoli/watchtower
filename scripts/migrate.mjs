@@ -33,7 +33,7 @@ try {
     checksum text NOT NULL,
     applied_at timestamptz NOT NULL DEFAULT now()
   )`);
-  const columnsResult = await client.query<{ column_name: string }>(
+  const columnsResult = await client.query(
     "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='schema_migrations'",
   );
   const columns = new Set(columnsResult.rows.map((row) => row.column_name));
