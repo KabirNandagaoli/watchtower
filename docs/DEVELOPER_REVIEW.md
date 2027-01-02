@@ -5,12 +5,13 @@
 - Product: Watchtower — workspace-scoped AI-agent authorization, governance and human approvals.
 - G.O.D.: Governance, Orchestration & Defense.
 - Review branch: `feature/god-action-bound-security`
-- Current reviewed code head: `122be63028def4e8fe9661837743e28c8d0c997e`
+- Functional code head: `122be63028def4e8fe9661837743e28c8d0c997e`
+- Latest documentation/branch head: `dba0e47d610fca724cb81f5b9a1d808c1d013db6`
 - Preview deployment alias: https://watchtower-git-feature-god-ac-de22b7-kabir-nandagaolis-projects.vercel.app
 - Health endpoint: https://watchtower-git-feature-god-ac-de22b7-kabir-nandagaolis-projects.vercel.app/api/health
 - Static read-only demo: append `/demo`.
 
-The preview deployment for the current code head has compiled successfully and generated all 44 static pages; Vercel's final deployment state is still being confirmed. If Vercel Deployment Protection is enabled, the reviewer may need access granted by the project owner.
+The Vercel preview for the latest documentation/branch head is marked READY. The preceding code deployment compiled successfully and generated all 44 static pages. If Vercel Deployment Protection is enabled, the reviewer may need access granted by the project owner.
 
 ## How to inspect G.O.D.
 
@@ -49,18 +50,18 @@ The `/demo` route is static and read-only. The Test Lab scenarios record policy 
 
 See the root README for prerequisites and setup. The current branch's `pnpm build` runs the action-fingerprint regression tests, SDK adapter tests, and Next.js production build/type validation.
 
-GitHub Actions CI run #13 passed on the current code head. The database-backed Stage 11–14 and Stage 15 suites still need to be run against the isolated migrated preview database. A real integration test with a third-party agent framework is also still required; the SDK unit test uses a mocked gateway and is not that proof.
+GitHub Actions CI run #14 passed on the latest documentation/branch head. The database-backed Stage 11–14 and Stage 15 suites still need to be run against the isolated migrated preview database. A real integration test with a third-party agent framework is also still required; the SDK unit test uses a mocked gateway and is not that proof.
 
 ## Important integration and database boundaries
 
 Watchtower is not a universal network-level execution proxy. An external agent can bypass enforcement if its developer does not route every relevant tool callback through the adapter. The adapter must use only the exact `executionPermit` values returned by Watchtower and must not substitute arguments or targets downstream.
 
-The production database has 30 of 34 public tables with RLS enabled and forced. The four without RLS are global tables: `users`, `auth_tokens`, `request_rate_limits`, and `schema_migrations`. The application role is non-superuser, cannot bypass RLS, and cannot create roles/databases or create in the public schema. However, the global user/auth-token tables are outside tenant RLS and deserve an explicit security review; do not describe all database tables as tenant-isolated.
+The production database has 30 of 34 public tables with RLS enabled and forced. Its branch is not marked protected, has no automatic snapshot schedule, and the project history retention is six hours; create a manual snapshot and agree a rollback plan before any production migration. The active preview migration ledger still has null checksums in its legacy format; the migration runner contains compatibility logic to adopt checksums on a subsequent migration run. The four without RLS are global tables: `users`, `auth_tokens`, `request_rate_limits`, and `schema_migrations`. The application role is non-superuser, cannot bypass RLS, and cannot create roles/databases or create in the public schema. However, the global user/auth-token tables are outside tenant RLS and deserve an explicit security review; do not describe all database tables as tenant-isolated.
 
 ## Current release status
 
 - Latest verified feature-branch GitHub CI: successful (run #13).
-- Current feature-branch Vercel preview: build compiled and static generation completed; final READY state is being confirmed.
+- Current feature-branch Vercel preview: READY on the latest documentation/branch head.
 - The existing production deployment is still from `main`; this G.O.D. feature branch has not been promoted to production.
 - Production Neon schema: through migration `0020`.
 - Isolated preview schema: through migrations `0022`.
