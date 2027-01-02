@@ -78,7 +78,11 @@ const result = await watchtower.authorizeAndExecute(
   },
   async (authorizedCall) => {
     // Invoke your existing framework/tool using ONLY these returned values.
-    return existingTool.execute({\n      toolName: authorizedCall.toolName,\n      arguments: authorizedCall.arguments,\n      target: authorizedCall.target,\n    });
+    return existingTool.execute({
+      toolName: authorizedCall.toolName,
+      arguments: authorizedCall.arguments,
+      target: authorizedCall.target,
+    });
   },
 );
 ```
