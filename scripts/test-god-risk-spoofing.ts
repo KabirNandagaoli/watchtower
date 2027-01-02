@@ -26,7 +26,7 @@ async function main() {
     if (source[i] === "}" && --approvalDepth === 0) { approvalEnd = i + 1; break; }
   }
   assert.ok(approvalEnd > approvalOpen, "extract the complete human approval gate");
-  const compiled = ts.transpile(source.slice(start, end) + ";" + source.slice(approvalStart, approvalEnd) + ";", { target: ts.ScriptTarget.ES2022 }).replace(/^export\\s+/gm, "");
+  const compiled = ts.transpile(source.slice(start, end) + ";" + source.slice(approvalStart, approvalEnd) + ";", { target: ts.ScriptTarget.ES2022 }).replace(/^export\s+/gm, "");
   const { classifyRisk, requiresHumanApproval } = new Function(compiled + "; return { classifyRisk, requiresHumanApproval };")();
 
   const databaseUrl = process.env.DATABASE_URL;
