@@ -15,8 +15,8 @@ export function classifyRisk(action: string, registeredReadTools: ReadonlySet<st
   // Registration is the only path to LOW. Keep the established impact tiers
   // for every unregistered tool so destructive actions remain CRITICAL.
   if (registeredReadTools.has(value)) return "low";
-  if (/(delete|destroy|transfer|payment|charge|refund|credential|secret|admin|permission|external\\.share|data\\.export|send\\.email)/.test(value)) return "critical";
-  if (/(write|update|modify|publish|deploy|execute|file\\.share|customer\\.update|user\\.create)/.test(value)) return "high";
+  if (/(delete|destroy|transfer|payment|charge|refund|credential|secret|admin|permission|external\.share|data\.export|send\.email)/.test(value)) return "critical";
+  if (/(write|update|modify|publish|deploy|execute|file\.share|customer\.update|user\.create)/.test(value)) return "high";
   return "medium";
 }
 
