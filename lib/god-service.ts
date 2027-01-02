@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import type { WorkspaceContext } from "@/lib/workspace-access";
 import { authorizeWorkspaceMember } from "@/lib/workspace-access";
+import { workspaceScopedService } from "@/lib/db-scope";
 
 export type GodMode = "supervised" | "autonomous";
 export type GodRisk = "low" | "medium" | "high" | "critical";
@@ -79,7 +80,7 @@ export async function recordGodDecision(input: {
   }
 }
 
-export async function getGodWorkspaceStatus(context: WorkspaceContext) {
+async function getGodWorkspaceStatusImpl(context: WorkspaceContext) {
   await authorizeWorkspaceMember(context.userId, context.workspaceId);
   await db.query("INSERT INTO god_workspace_settings(workspace_id) VALUES($1) ON CONFLICT(workspace_id) DO NOTHING", [context.workspaceId]);
   const [settings, decisions] = await Promise.all([
@@ -89,10 +90,13 @@ export async function getGodWorkspaceStatus(context: WorkspaceContext) {
   return { settings: settings.rows[0], decisions: decisions.rows };
 }
 
-export async function setGodOperatingMode(context: WorkspaceContext, mode: GodMode) {
+async function setGodOperatingModeImpl(context: WorkspaceContext, mode: GodMode) {
   await authorizeWorkspaceMember(context.userId, context.workspaceId);
   if (context.role !== "owner") throw new Error("Only workspace owners may change G.O.D. operating mode.");
   if (mode !== "supervised" && mode !== "autonomous") throw new Error("Invalid G.O.D. operating mode.");
   await db.query("INSERT INTO god_workspace_settings(workspace_id,operating_mode) VALUES($1,$2) ON CONFLICT(workspace_id) DO UPDATE SET operating_mode=EXCLUDED.operating_mode,updated_at=now()", [context.workspaceId, mode]);
   await db.query("INSERT INTO workspace_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,payload) VALUES($1,$2,$3,$4,$1,$5::jsonb)", [context.workspaceId, context.userId, "god.mode.updated", "god_workspace_settings", JSON.stringify({ operatingMode: mode })]);
 }
+
+export const getGodWorkspaceStatus = workspaceScopedService(getGodWorkspaceStatusImpl);
+export const setGodOperatingMode = workspaceScopedService(setGodOperatingModeImpl);
