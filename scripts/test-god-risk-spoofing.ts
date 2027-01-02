@@ -44,7 +44,9 @@ async function main() {
     assert.equal(requiresHumanApproval(disguisedRisk), true, "SECURITY FAILURE: an unregistered deleting tool named read_status must require human approval");
     assert.equal(requiresHumanApproval(disguisedRisk), true, "supervised mode must require review for unregistered tools");
     assert.equal(requiresHumanApproval(disguisedRisk), true, "autonomous mode must require review for unregistered tools");
-    console.log("PASS: unregistered read_status is MEDIUM risk and requires human approval.");
+    assert.equal(classifyRisk("delete_records", new Set()), "critical", "unregistered delete tools retain CRITICAL risk");
+    assert.equal(classifyRisk("update_customer", new Set()), "high", "unregistered update tools retain HIGH risk");
+    console.log("PASS: unregistered read_status is MEDIUM; delete remains CRITICAL and update remains HIGH.");
 
     const registeredRisk = classifyRisk("read_status", registeredReadTools);
     assert.equal(registeredRisk, "low");
