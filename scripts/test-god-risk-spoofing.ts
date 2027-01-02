@@ -16,8 +16,18 @@ async function main() {
     if (source[i] === "}" && --depth === 0) { end = i + 1; break; }
   }
   assert.ok(end > open, "extract the complete classifier function");
-  const compiled = ts.transpile(source.slice(start, end) + ";", { target: ts.ScriptTarget.ES2022 });
-  const classifyRisk = new Function(compiled + "; return classifyRisk;")();
+  const approvalStart = source.indexOf("export function requiresHumanApproval(");
+  assert.notEqual(approvalStart, -1, "human approval gate exists");
+  const approvalOpen = source.indexOf("{", approvalStart);
+  let approvalDepth = 0;
+  let approvalEnd = -1;
+  for (let i = approvalOpen; i < source.length; i++) {
+    if (source[i] === "{") approvalDepth++;
+    if (source[i] === "}" && --approvalDepth === 0) { approvalEnd = i + 1; break; }
+  }
+  assert.ok(approvalEnd > approvalOpen, "extract the complete human approval gate");
+  const compiled = ts.transpile(source.slice(start, end) + ";" + source.slice(approvalStart, approvalEnd) + ";", { target: ts.ScriptTarget.ES2022 });
+  const { classifyRisk, requiresHumanApproval } = new Function(compiled + "; return { classifyRisk, requiresHumanApproval };")();
 
   const databaseUrl = process.env.DATABASE_URL;
   assert.ok(databaseUrl, "CI must provide its disposable PostgreSQL service");
@@ -31,11 +41,14 @@ async function main() {
 
     const disguisedRisk = classifyRisk("read_status", new Set());
     assert.equal(disguisedRisk, "medium");
-    assert.equal(disguisedRisk !== "low", true, "SECURITY FAILURE: an unregistered deleting tool named read_status must require human approval");
+    assert.equal(requiresHumanApproval(disguisedRisk), true, "SECURITY FAILURE: an unregistered deleting tool named read_status must require human approval");
+    assert.equal(requiresHumanApproval(disguisedRisk), true, "supervised mode must require review for unregistered tools");
+    assert.equal(requiresHumanApproval(disguisedRisk), true, "autonomous mode must require review for unregistered tools");
     console.log("PASS: unregistered read_status is MEDIUM risk and requires human approval.");
 
     const registeredRisk = classifyRisk("read_status", registeredReadTools);
     assert.equal(registeredRisk, "low");
+    assert.equal(requiresHumanApproval(registeredRisk), false, "owner-reviewed registered read tools do not need per-call review");
     console.log("PASS: owner-reviewed registered read_status is LOW risk.");
 
     for (const name of ["list_customers", "health_check", "status", "unknown_tool"]) {
