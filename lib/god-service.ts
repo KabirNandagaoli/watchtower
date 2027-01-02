@@ -6,12 +6,56 @@ import { authorizeWorkspaceMember } from "@/lib/workspace-access";
 export type GodMode = "supervised" | "autonomous";
 export type GodRisk = "low" | "medium" | "high" | "critical";
 
-function classifyRisk(action: string): GodRisk {
-  const value = action.toLowerCase();
-  if (/(delete|destroy|transfer|payment|charge|refund|credential|secret|admin|permission|external\.share|data\.export|send\.email)/.test(value)) return "critical";
-  if (/(write|update|modify|publish|deploy|execute|file\.share|customer\.update|user\.create)/.test(value)) return "high";
-  if (/(read|list|search|view|status|health|ping)/.test(value)) return "low";
-  return "medium";
+/**
+ * Names never establish safety. A tool is LOW only when the workspace's
+ * owner-reviewed server registry contains that exact tool name.
+ */
+export function classifyRisk(action: string, registeredReadTools: ReadonlySet<string> = new Set()): GodRisk {
+  return registeredReadTools.has(action.trim().toLowerCase()) ? "low" : "medium";
+}
+
+export async function registerGodReadTool(context: WorkspaceContext, toolName: string) {
+  await authorizeWorkspaceMember(context.userId, context.workspaceId);
+  if (context.role !== "owner") throw new Error("Only workspace owners may review and register low-risk read tools.");
+  const cleanName = toolName.trim().toLowerCase();
+  if (!/^[a-z][a-z0-9_.:-]{0,119}$/.test(cleanName)) throw new Error("Tool name is invalid.");
+  await db.query(
+    `INSERT INTO god_registered_read_tools(workspace_id,tool_name,reviewed_by)
+     VALUES($1,$2,$3)
+     ON CONFLICT(workspace_id,tool_name)
+     DO UPDATE SET reviewed_by=EXCLUDED.reviewed_by,reviewed_at=now(),revoked_at=NULL`,
+    [context.workspaceId, cleanName, context.userId],
+  );
+  await db.query(
+    "INSERT INTO workspace_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,payload) VALUES($1,$2,'god.read_tool.registered','god_registered_read_tool',$3,$4::jsonb)",
+    [context.workspaceId, context.userId, cleanName, JSON.stringify({ toolName: cleanName, review: "owner_confirmed_read_only" })],
+  );
+}
+
+export async function revokeGodReadTool(context: WorkspaceContext, toolName: string) {
+  await authorizeWorkspaceMember(context.userId, context.workspaceId);
+  if (context.role !== "owner") throw new Error("Only workspace owners may revoke registered tools.");
+  const cleanName = toolName.trim().toLowerCase();
+  const result = await db.query(
+    "UPDATE god_registered_read_tools SET revoked_at=now() WHERE workspace_id=$1 AND tool_name=$2 AND revoked_at IS NULL RETURNING tool_name",
+    [context.workspaceId, cleanName],
+  );
+  if (result.rowCount) {
+    await db.query(
+      "INSERT INTO workspace_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,payload) VALUES($1,$2,'god.read_tool.revoked','god_registered_read_tool',$3,$4::jsonb)",
+      [context.workspaceId, context.userId, cleanName, JSON.stringify({ toolName: cleanName })],
+    );
+  }
+  return result.rowCount === 1;
+}
+
+export async function listGodReadTools(context: WorkspaceContext) {
+  await authorizeWorkspaceMember(context.userId, context.workspaceId);
+  const result = await db.query(
+    "SELECT tool_name,reviewed_by,reviewed_at FROM god_registered_read_tools WHERE workspace_id=$1 AND revoked_at IS NULL ORDER BY tool_name",
+    [context.workspaceId],
+  );
+  return result.rows;
 }
 
 export async function recordGodDecision(input: {
@@ -19,6 +63,7 @@ export async function recordGodDecision(input: {
   actorUserId: string;
   agentId: string;
   action: string;
+  toolName: string;
   authorizationDecisionId: string;
   authorizationDecision: "ALLOW" | "BLOCK" | "REVIEW";
   reason: string;
@@ -36,15 +81,19 @@ export async function recordGodDecision(input: {
     );
     const mode = settings.rows[0].operating_mode;
     const credits = settings.rows[0].trial_credits;
-    const risk = classifyRisk(input.action);
+    const registered = await client.query<{ tool_name: string }>(
+      "SELECT tool_name FROM god_registered_read_tools WHERE workspace_id=$1 AND tool_name=$2 AND revoked_at IS NULL",
+      [input.workspaceId, input.toolName.trim().toLowerCase()],
+    );
+    const risk = classifyRisk(input.toolName, new Set(registered.rows.map((row) => row.tool_name)));
     let outcome = input.authorizationDecision.toLowerCase() as "allow" | "review" | "block";
     let rationale = input.reason;
     if (credits <= 0) {
       outcome = "block";
       rationale = "god_trial_credits_exhausted";
-    } else if (outcome === "allow" && (risk === "high" || risk === "critical" || (mode === "supervised" && risk === "medium"))) {
+    } else if (outcome === "allow" && risk !== "low") {
       outcome = "review";
-      rationale = mode === "supervised" ? "god_supervised_review_required" : "god_autonomous_high_impact_review_required";
+      rationale = "god_owner_registration_required";
     }
     const charged = credits > 0 ? 1 : 0;
     await client.query("UPDATE god_workspace_settings SET trial_credits=trial_credits-$2, updated_at=now() WHERE workspace_id=$1", [input.workspaceId, charged]);
