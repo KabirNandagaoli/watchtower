@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import type { WorkspaceContext } from "@/lib/workspace-access";
 import { authorizeWorkspaceMember } from "@/lib/workspace-access";
+import { workspaceScopedService } from "@/lib/db-scope";
 
 export type GodMode = "supervised" | "autonomous";
 export type GodRisk = "low" | "medium" | "high" | "critical";
@@ -24,7 +25,7 @@ export function requiresHumanApproval(risk: GodRisk): boolean {
   return risk !== "low";
 }
 
-export async function registerGodReadTool(context: WorkspaceContext, toolName: string) {
+async function registerGodReadToolImpl(context: WorkspaceContext, toolName: string) {
   await authorizeWorkspaceMember(context.userId, context.workspaceId);
   if (context.role !== "owner") throw new Error("Only workspace owners may review and register low-risk read tools.");
   const cleanName = toolName.trim().toLowerCase();
@@ -37,12 +38,12 @@ export async function registerGodReadTool(context: WorkspaceContext, toolName: s
     [context.workspaceId, cleanName, context.userId],
   );
   await db.query(
-    "INSERT INTO workspace_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,payload) VALUES($1,$2,'god.read_tool.registered','god_registered_read_tool',$3,$4::jsonb)",
-    [context.workspaceId, context.userId, cleanName, JSON.stringify({ toolName: cleanName, review: "owner_confirmed_read_only" })],
+    "INSERT INTO workspace_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,payload) VALUES($1,$2,'god.read_tool.registered','god_registered_read_tool',NULL,$3::jsonb)",
+    [context.workspaceId, context.userId, JSON.stringify({ toolName: cleanName, review: "owner_confirmed_read_only" })],
   );
 }
 
-export async function revokeGodReadTool(context: WorkspaceContext, toolName: string) {
+async function revokeGodReadToolImpl(context: WorkspaceContext, toolName: string) {
   await authorizeWorkspaceMember(context.userId, context.workspaceId);
   if (context.role !== "owner") throw new Error("Only workspace owners may revoke registered tools.");
   const cleanName = toolName.trim().toLowerCase();
@@ -52,14 +53,14 @@ export async function revokeGodReadTool(context: WorkspaceContext, toolName: str
   );
   if (result.rowCount) {
     await db.query(
-      "INSERT INTO workspace_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,payload) VALUES($1,$2,'god.read_tool.revoked','god_registered_read_tool',$3,$4::jsonb)",
-      [context.workspaceId, context.userId, cleanName, JSON.stringify({ toolName: cleanName })],
+      "INSERT INTO workspace_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,payload) VALUES($1,$2,'god.read_tool.revoked','god_registered_read_tool',NULL,$3::jsonb)",
+      [context.workspaceId, context.userId, JSON.stringify({ toolName: cleanName })],
     );
   }
   return result.rowCount === 1;
 }
 
-export async function listGodReadTools(context: WorkspaceContext) {
+async function listGodReadToolsImpl(context: WorkspaceContext) {
   await authorizeWorkspaceMember(context.userId, context.workspaceId);
   const result = await db.query(
     "SELECT tool_name,reviewed_by,reviewed_at FROM god_registered_read_tools WHERE workspace_id=$1 AND revoked_at IS NULL ORDER BY tool_name",
@@ -139,7 +140,7 @@ export async function recordGodDecision(input: {
   }
 }
 
-export async function getGodWorkspaceStatus(context: WorkspaceContext) {
+async function getGodWorkspaceStatusImpl(context: WorkspaceContext) {
   await authorizeWorkspaceMember(context.userId, context.workspaceId);
   await db.query("INSERT INTO god_workspace_settings(workspace_id) VALUES($1) ON CONFLICT(workspace_id) DO NOTHING", [context.workspaceId]);
   const [settings, decisions] = await Promise.all([
@@ -149,10 +150,16 @@ export async function getGodWorkspaceStatus(context: WorkspaceContext) {
   return { settings: settings.rows[0], decisions: decisions.rows };
 }
 
-export async function setGodOperatingMode(context: WorkspaceContext, mode: GodMode) {
+async function setGodOperatingModeImpl(context: WorkspaceContext, mode: GodMode) {
   await authorizeWorkspaceMember(context.userId, context.workspaceId);
   if (context.role !== "owner") throw new Error("Only workspace owners may change G.O.D. operating mode.");
   if (mode !== "supervised" && mode !== "autonomous") throw new Error("Invalid G.O.D. operating mode.");
   await db.query("INSERT INTO god_workspace_settings(workspace_id,operating_mode) VALUES($1,$2) ON CONFLICT(workspace_id) DO UPDATE SET operating_mode=EXCLUDED.operating_mode,updated_at=now()", [context.workspaceId, mode]);
   await db.query("INSERT INTO workspace_events(workspace_id,actor_user_id,event_type,entity_type,entity_id,payload) VALUES($1,$2,$3,$4,$1,$5::jsonb)", [context.workspaceId, context.userId, "god.mode.updated", "god_workspace_settings", JSON.stringify({ operatingMode: mode })]);
 }
+
+export const registerGodReadTool = workspaceScopedService(registerGodReadToolImpl);
+export const revokeGodReadTool = workspaceScopedService(revokeGodReadToolImpl);
+export const listGodReadTools = workspaceScopedService(listGodReadToolsImpl);
+export const getGodWorkspaceStatus = workspaceScopedService(getGodWorkspaceStatusImpl);
+export const setGodOperatingMode = workspaceScopedService(setGodOperatingModeImpl);
