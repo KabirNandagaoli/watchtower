@@ -82,12 +82,14 @@ export async function recordGodDecision(input: {
 
 async function getGodWorkspaceStatusImpl(context: WorkspaceContext) {
   await authorizeWorkspaceMember(context.userId, context.workspaceId);
-  await db.query("INSERT INTO god_workspace_settings(workspace_id) VALUES($1) ON CONFLICT(workspace_id) DO NOTHING", [context.workspaceId]);
   const [settings, decisions] = await Promise.all([
     db.query("SELECT operating_mode,trial_credits,updated_at FROM god_workspace_settings WHERE workspace_id=$1", [context.workspaceId]),
     db.query("SELECT id,agent_id,action,risk_level,outcome,rationale,credits_charged,created_at FROM god_decisions WHERE workspace_id=$1 ORDER BY created_at DESC,id DESC LIMIT 30", [context.workspaceId]),
   ]);
-  return { settings: settings.rows[0], decisions: decisions.rows };
+  return {
+    settings: settings.rows[0] ?? { operating_mode: "supervised", trial_credits: 25, updated_at: null },
+    decisions: decisions.rows,
+  };
 }
 
 async function setGodOperatingModeImpl(context: WorkspaceContext, mode: GodMode) {
