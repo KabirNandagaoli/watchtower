@@ -11,7 +11,13 @@ export type GodRisk = "low" | "medium" | "high" | "critical";
  * owner-reviewed server registry contains that exact tool name.
  */
 export function classifyRisk(action: string, registeredReadTools: ReadonlySet<string> = new Set()): GodRisk {
-  return registeredReadTools.has(action.trim().toLowerCase()) ? "low" : "medium";
+  const value = action.trim().toLowerCase();
+  // Registration is the only path to LOW. Keep the established impact tiers
+  // for every unregistered tool so destructive actions remain CRITICAL.
+  if (registeredReadTools.has(value)) return "low";
+  if (/(delete|destroy|transfer|payment|charge|refund|credential|secret|admin|permission|external\\.share|data\\.export|send\\.email)/.test(value)) return "critical";
+  if (/(write|update|modify|publish|deploy|execute|file\\.share|customer\\.update|user\\.create)/.test(value)) return "high";
+  return "medium";
 }
 
 export function requiresHumanApproval(risk: GodRisk): boolean {
@@ -89,6 +95,7 @@ export async function recordGodDecision(input: {
       "SELECT tool_name FROM god_registered_read_tools WHERE workspace_id=$1 AND tool_name=$2 AND revoked_at IS NULL",
       [input.workspaceId, input.toolName.trim().toLowerCase()],
     );
+    const isRegistered = registered.rowCount === 1;
     const risk = classifyRisk(input.toolName, new Set(registered.rows.map((row) => row.tool_name)));
     let outcome = input.authorizationDecision.toLowerCase() as "allow" | "review" | "block";
     let rationale = input.reason;
@@ -123,7 +130,7 @@ export async function recordGodDecision(input: {
       [input.workspaceId,input.actorUserId,input.agentId,input.action,risk,outcome,rationale,charged],
     );
     await client.query("COMMIT");
-    return { outcome: outcome.toUpperCase() as "ALLOW" | "REVIEW" | "BLOCK", reason: rationale, risk, approvalId, creditsRemaining: credits - charged, mode };
+    return { outcome: outcome.toUpperCase() as "ALLOW" | "REVIEW" | "BLOCK", reason: rationale, risk, registered: isRegistered, approvalId, creditsRemaining: credits - charged, mode };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
