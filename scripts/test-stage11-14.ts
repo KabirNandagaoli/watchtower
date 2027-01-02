@@ -79,7 +79,11 @@ async function main() {
     const externalInput = { requestId, action: "external.ping", toolName: "external.ping", arguments: { query: "status" }, target: "workspace:status" };
     const external = await evaluateExternalAgentRequest(issued.token, externalInput);
     assert.equal(external.ok, true);
-    if (external.ok) { assert.equal(external.decision, "ALLOW"); assert.equal(external.execution, "authorized"); }
+    if (external.ok) {
+      assert.equal(external.decision, "REVIEW", "unregistered external.ping is held for owner approval");
+      assert.ok(external.approval?.id, "unregistered external.ping creates an approval request");
+      assert.equal(external.approval?.required_approver_id, users[0], "unregistered external.ping is bound to the named workspace owner");
+    }
     const replay = await evaluateExternalAgentRequest(issued.token, externalInput);
     assert.equal(replay.ok && replay.duplicate, true, "gateway replay returns recorded decision");
     const mismatchedReplay = await evaluateExternalAgentRequest(issued.token, { ...externalInput, action: "external.other", toolName: "external.other" });
