@@ -17,7 +17,6 @@ async function main() {
   const { registerGodReadTool } = await import("../lib/god-service");
   process.env.ACTION_APPROVAL_SECRET ??= "stage11-test-action-approval-secret-32-bytes";
   const { createExternalAgentCredential, listExternalAgentCredentials, revokeExternalAgentCredential, evaluateExternalAgentRequest, consumeExternalAgentApproval } = await import("../lib/external-agent-service");
-  const { resolveApprovalRequest } = await import("../lib/security-service");
   const { runDemoScenario, createDemoWorkspace } = await import("../lib/demo-service");
   const { getBetaAnalytics } = await import("../lib/beta-service");
   const suffix = Date.now();
