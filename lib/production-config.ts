@@ -21,6 +21,8 @@ export function validateProductionEnvironment() {
   }
   if (!process.env.RATE_LIMIT_SECRET || Buffer.byteLength(process.env.RATE_LIMIT_SECRET, "utf8") < 32) problems.push("RATE_LIMIT_SECRET must contain at least 32 bytes.");
   if ((process.env.RATE_LIMIT_SECRET ?? "").trim().length < 32) problems.push("RATE_LIMIT_SECRET must contain at least 32 characters.");
+  const actionApprovalSecret = process.env.ACTION_APPROVAL_SECRET ?? "";
+  if (Buffer.byteLength(actionApprovalSecret, "utf8") < 32 || actionApprovalSecret.trim().length < 32) problems.push("ACTION_APPROVAL_SECRET must contain at least 32 bytes and 32 non-whitespace characters.");
   if (process.env.TRUST_PROXY_HEADERS !== "true") problems.push("Set TRUST_PROXY_HEADERS=true only when a trusted reverse proxy overwrites X-Real-IP before forwarding requests.");
   return problems;
 }
@@ -52,11 +54,13 @@ export function productionConfigurationChecks() {
   }
 
   const secret = process.env.RATE_LIMIT_SECRET ?? "";
+  const actionApprovalSecret = process.env.ACTION_APPROVAL_SECRET ?? "";
   return {
     database_url: databaseValid,
     database_ssl: databaseSsl,
     app_url: appUrlValid,
     rate_limit_secret: secret.length >= 32 && secret.trim().length >= 32,
+    action_approval_secret: Buffer.byteLength(actionApprovalSecret, "utf8") >= 32 && actionApprovalSecret.trim().length >= 32,
     trusted_proxy: process.env.TRUST_PROXY_HEADERS === "true",
   };
 }

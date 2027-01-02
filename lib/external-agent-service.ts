@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { authorizeWorkspaceMember, type WorkspaceContext } from "@/lib/workspace-access";
 import { withDatabaseScope, withWorkspaceDatabaseScope } from "@/lib/db-scope";
 import { evaluateAgentAction } from "@/lib/security-service";
+import { recordGodDecision } from "@/lib/god-service";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const actionPattern = /^[a-z][a-z0-9_.:-]{0,119}$/;
@@ -76,10 +77,13 @@ export async function evaluateExternalAgentRequest(token: string, input: { reque
     await client.query("COMMIT");
   } catch (error) { await client.query("ROLLBACK"); throw error; }
   finally { client.release(); }
-  const decision = await evaluateAgentAction(context, row.agent_id, input.action, authRequestId!);
-  await db.query("UPDATE agent_gateway_requests SET decision_id=$3 WHERE workspace_id=$1 AND id=$2 AND decision_id IS NULL", [row.workspace_id,gatewayRequestId!,decision.id]);
-  const approval = decision.approvalRequestId ? (await db.query("SELECT id,status FROM approval_requests WHERE workspace_id=$1 AND id=$2", [row.workspace_id,decision.approvalRequestId])).rows[0] : null;
-  return { ok: true as const, status: decision.decision === "REVIEW" ? 202 : decision.decision === "BLOCK" ? 403 : 200, requestId: gatewayRequestId!, id: decision.id, decision: decision.decision, reason: decision.reason, approval: approval ?? null, duplicate: false, execution: "not_requested" as const };
+  const policyDecision = await evaluateAgentAction(context, row.agent_id, input.action, authRequestId!);
+  if (!policyDecision.id) throw new Error("Authorization decision could not be recorded.");
+  const god = await recordGodDecision({ workspaceId: row.workspace_id, actorUserId: row.created_by!, agentId: row.agent_id, action: input.action.trim().toLowerCase(), authorizationDecisionId: policyDecision.id, authorizationDecision: policyDecision.decision, reason: policyDecision.reason });
+  await db.query("UPDATE agent_gateway_requests SET decision_id=$3 WHERE workspace_id=$1 AND id=$2 AND decision_id IS NULL", [row.workspace_id,gatewayRequestId!,policyDecision.id]);
+  const approvalId = god.approvalId ?? policyDecision.approvalRequestId;
+  const approval = approvalId ? (await db.query("SELECT id,status FROM approval_requests WHERE workspace_id=$1 AND id=$2", [row.workspace_id,approvalId])).rows[0] : null;
+  return { ok: true as const, status: god.outcome === "REVIEW" ? 202 : god.outcome === "BLOCK" ? 403 : 200, requestId: gatewayRequestId!, id: policyDecision.id, decision: god.outcome, reason: god.reason, risk: god.risk, operatingMode: god.mode, creditsRemaining: god.creditsRemaining, approval: approval ?? null, duplicate: false, execution: "not_requested" as const };
   });
 }
 
