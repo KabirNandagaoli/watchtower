@@ -14,6 +14,10 @@ export function classifyRisk(action: string, registeredReadTools: ReadonlySet<st
   return registeredReadTools.has(action.trim().toLowerCase()) ? "low" : "medium";
 }
 
+export function requiresHumanApproval(risk: GodRisk): boolean {
+  return risk !== "low";
+}
+
 export async function registerGodReadTool(context: WorkspaceContext, toolName: string) {
   await authorizeWorkspaceMember(context.userId, context.workspaceId);
   if (context.role !== "owner") throw new Error("Only workspace owners may review and register low-risk read tools.");
@@ -91,7 +95,7 @@ export async function recordGodDecision(input: {
     if (credits <= 0) {
       outcome = "block";
       rationale = "god_trial_credits_exhausted";
-    } else if (outcome === "allow" && risk !== "low") {
+    } else if (outcome === "allow" && requiresHumanApproval(risk)) {
       outcome = "review";
       rationale = "god_owner_registration_required";
     }
