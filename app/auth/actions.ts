@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { normalizeEmail, validEmail } from "@/lib/auth";
-import { checkCredentials, registerUser, resetPasswordWithToken } from "@/lib/auth-service";
+import { checkCredentials, registerUser, requestPasswordReset, resetPasswordWithToken } from "@/lib/auth-service";
 import { createSession, destroyCurrentSession, getCurrentSession } from "@/lib/session";
 import { createWorkspaceForUser } from "@/lib/workspaces";
 import { setActiveWorkspaceForSession } from "@/lib/workspace-access";
@@ -65,8 +65,21 @@ export async function logoutAction() {
 }
 
 export async function requestPasswordResetAction(formData: FormData) {
-  void formData;
-  redirect("/forgot-password?unavailable=1");
+  const email = normalizeEmail(String(formData.get("email") ?? ""));
+  if (!validEmail(email)) redirect("/forgot-password?error=invalid");
+  try {
+    await enforceRequestRateLimit("auth.password_reset", email, 5, 3600, 30);
+  } catch (error) {
+    if (error instanceof RateLimitExceeded) redirect("/forgot-password?error=rate-limited");
+    throw error;
+  }
+  try {
+    await requestPasswordReset(email);
+  } catch {
+    redirect("/forgot-password?error=delivery");
+  }
+  // Same response for existing and unknown accounts to prevent email enumeration.
+  redirect("/forgot-password?sent=1");
 }
 
 export async function resetPasswordAction(formData: FormData) {
