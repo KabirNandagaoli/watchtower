@@ -5,17 +5,27 @@
 - Product: Watchtower — workspace-scoped AI-agent authorization, governance and human approvals.
 - G.O.D.: Governance, Orchestration & Defense.
 - Review branch: `feature/god-action-bound-security`
-- Reviewed commit before this guide: `e25dfba439be4ed5d30a4537c4fd9ee75ee0263e`
-- Preview deployment: https://watchtower-git-feature-god-ac-de22b7-kabir-nandagaolis-projects.vercel.app
+- Current reviewed code head: `122be63028def4e8fe9661837743e28c8d0c997e`
+- Preview deployment alias: https://watchtower-git-feature-god-ac-de22b7-kabir-nandagaolis-projects.vercel.app
 - Health endpoint: https://watchtower-git-feature-god-ac-de22b7-kabir-nandagaolis-projects.vercel.app/api/health
-- Demo route: append `/demo` to the preview URL.
+- Static read-only demo: append `/demo`.
 
-This is a preview, not a production release. The preview deployment was marked READY and its health endpoint previously returned HTTP 200 with the restricted database role and forced tenant RLS enabled. If Vercel Deployment Protection is enabled for your account, the reviewer may need access granted by the project owner.
+The preview deployment for the current code head has compiled successfully and generated all 44 static pages; Vercel's final deployment state is still being confirmed. If Vercel Deployment Protection is enabled, the reviewer may need access granted by the project owner.
+
+## How to inspect G.O.D.
+
+1. Open the preview URL and create a test account.
+2. Visit `/test-lab` and create a separate synthetic demo workspace.
+3. Visit `/god` to inspect the G.O.D. workspace controls and decision history.
+4. Visit `/approvals` to inspect human approval records.
+
+The `/demo` route is static and read-only. The Test Lab scenarios record policy outcomes and approvals but do not execute external tools.
 
 ## What is implemented
 
 - Workspace-scoped Watchtower agents, tasks, policies, approvals and activity.
 - G.O.D. decisions recorded with risk level, rationale, outcome and trial-credit accounting.
+- Supervised mode requires review for medium, high and critical actions; autonomous mode still requires review for high and critical actions.
 - Deterministic action-name risk classification. This is not behavioural analysis or an AI impact model.
 - External-agent credentials stored as hashes and revocable by workspace owners.
 - External gateway evaluation bound to workspace, agent, policy action, tool name, canonical arguments and target using HMAC-SHA-256.
@@ -39,21 +49,23 @@ This is a preview, not a production release. The preview deployment was marked R
 
 See the root README for prerequisites and setup. The current branch's `pnpm build` runs the action-fingerprint regression tests, SDK adapter tests, and Next.js production build/type validation.
 
-The database-backed Stage 11–14 and Stage 15 suites still need to be run against the isolated migrated preview database. A real integration test with a third-party agent framework is also still required; the SDK unit test uses a mocked gateway and is not that proof.
+GitHub Actions CI run #13 passed on the current code head. The database-backed Stage 11–14 and Stage 15 suites still need to be run against the isolated migrated preview database. A real integration test with a third-party agent framework is also still required; the SDK unit test uses a mocked gateway and is not that proof.
 
-## Important integration boundary
+## Important integration and database boundaries
 
 Watchtower is not a universal network-level execution proxy. An external agent can bypass enforcement if its developer does not route every relevant tool callback through the adapter. The adapter must use only the exact `executionPermit` values returned by Watchtower and must not substitute arguments or targets downstream.
 
+The production database has 30 of 34 public tables with RLS enabled and forced. The four without RLS are global tables: `users`, `auth_tokens`, `request_rate_limits`, and `schema_migrations`. The application role is non-superuser, cannot bypass RLS, and cannot create roles/databases or create in the public schema. However, the global user/auth-token tables are outside tenant RLS and deserve an explicit security review; do not describe all database tables as tenant-isolated.
+
 ## Current release status
 
-- Latest verified feature-branch CI run: successful (run #10).
-- Latest feature-branch Vercel preview: READY.
-- Production deployment: not released.
+- Latest verified feature-branch GitHub CI: successful (run #13).
+- Current feature-branch Vercel preview: build compiled and static generation completed; final READY state is being confirmed.
+- The existing production deployment is still from `main`; this G.O.D. feature branch has not been promoted to production.
 - Production Neon schema: through migration `0020`.
 - Isolated preview schema: through migrations `0022`.
-- Do not run production migrations or promote this preview until database-backed integration tests pass and a backup/rollback plan is approved.
+- Do not run production migrations `0021`–`0022` or promote this preview until database-backed integration tests pass and a backup/rollback plan is approved.
 
 ## Review feedback requested
 
-Please review the authorization model, risk classification, approval state transitions, action fingerprinting, replay/expiry behaviour, tenant isolation, SDK integration boundary, migration safety and operational deployment assumptions. Please distinguish a code-level finding from a finding demonstrated by an end-to-end test.
+Please review the authorization model, risk classification, approval state transitions, action fingerprinting, replay/expiry behaviour, global auth-table access, tenant isolation, SDK integration boundary, migration safety and operational deployment assumptions. Please distinguish a code-level finding from a finding demonstrated by an end-to-end test.
