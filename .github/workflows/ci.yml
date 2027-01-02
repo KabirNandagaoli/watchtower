@@ -37,3 +37,40 @@ jobs:
 
       - name: Run production build (includes TypeScript validation)
         run: pnpm build
+
+  god-risk-registration:
+    name: G.O.D. owner-registered tool risk tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: watchtower_test
+          POSTGRES_PASSWORD: watchtower_test
+          POSTGRES_DB: watchtower_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U watchtower_test -d watchtower_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://watchtower_test:watchtower_test@localhost:5432/watchtower_test
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run G.O.D. owner-registration tests
+        run: node --import tsx scripts/test-god-risk-spoofing.ts
