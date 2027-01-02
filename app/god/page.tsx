@@ -4,14 +4,16 @@ import { WorkspaceAppShell } from "@/components/workspace-app-shell";
 import { listApprovalRequests, listAuthorizationDecisions } from "@/lib/security-service";
 import { requireWorkspaceContext } from "@/lib/workspace-context";
 import { getGodWorkspaceStatus } from "@/lib/god-service";
-import { setGodOperatingModeAction } from "@/app/god/actions";
+import { registerGodReadToolAction, revokeGodReadToolAction, setGodOperatingModeAction } from "@/app/god/actions";
+import { listGodReadTools } from "@/lib/god-service";
 
 export default async function GodModePage() {
   const { context, session } = await requireWorkspaceContext();
-  const [pending, decisions, godStatus] = await Promise.all([
+  const [pending, decisions, godStatus, registeredReadTools] = await Promise.all([
     listApprovalRequests(context, "pending"),
     listAuthorizationDecisions(context, 12),
     getGodWorkspaceStatus(context),
+    listGodReadTools(context),
   ]);
 
   return (
@@ -28,7 +30,7 @@ export default async function GodModePage() {
 
         <section className="panel">
           <div className="panel-heading"><div><p className="eyebrow">GOVERNANCE CONTROL</p><h2>Operating mode</h2></div><span className="status-pill">{godStatus.settings.operating_mode}</span></div>
-          <p className="page-subtitle">Supervised mode sends medium, high and critical allowed actions for human review. Autonomous mode permits policy-approved low and medium actions, but still holds high and critical actions for human review. Explicit policy blocks always win.</p>
+          <p className="page-subtitle">In both modes, only tools reviewed and registered by the workspace owner can run without per-action approval. Every unregistered tool requires human approval. Explicit policy blocks always win.</p>
           {context.role === "owner" ? (
             <form action={setGodOperatingModeAction} className="evaluate-form">
               <label>Change operating mode<select name="mode" defaultValue={godStatus.settings.operating_mode}><option value="supervised">Supervised — review medium and higher risk</option><option value="autonomous">Autonomous — review high and critical risk</option></select></label>
@@ -36,6 +38,29 @@ export default async function GodModePage() {
             </form>
           ) : <p className="panel-empty">Only the workspace owner can change this setting.</p>}
         </section>
+
+        <section className="panel">
+          <div className="panel-heading"><div><p className="eyebrow">OWNER-REVIEWED TOOLS</p><h2>Registered read-only tools</h2></div></div>
+          <p className="page-subtitle">Only tools you have reviewed and registered here are treated as low risk. Register a tool only after confirming it is read-only. All other tools require human approval in both operating modes.</p>
+          {context.role === "owner" ? (
+            <form action={registerGodReadToolAction} className="evaluate-form">
+              <label>Tool name<input name="toolName" required maxLength={120} pattern="[a-z][a-z0-9_.:-]*" placeholder="example: read_status" /></label>
+              <button className="button button-primary" type="submit">Review and register read tool</button>
+            </form>
+          ) : <p className="panel-empty">Only the workspace owner can register tools.</p>}
+          {registeredReadTools.length ? (
+            <div className="decision-list">
+              {registeredReadTools.map((tool: { tool_name: string; reviewed_at: Date }) => (
+                <div className="decision-row" key={tool.tool_name}>
+                  <span className="decision-pill ALLOW">LOW</span>
+                  <div><strong>{tool.tool_name}</strong><small>Owner reviewed · {new Date(tool.reviewed_at).toLocaleString()}</small></div>
+                  {context.role === "owner" ? <form action={revokeGodReadToolAction}><input type="hidden" name="toolName" value={tool.tool_name} /><button className="button button-secondary" type="submit">Revoke</button></form> : null}
+                </div>
+              ))}
+            </div>
+          ) : <p className="panel-empty">No tools have been registered. All agent tools will require human approval.</p>}
+        </section>
+
         <section className="security-metrics">
           <article className="metric-card"><span className="metric-label">Operating mode</span><strong>{godStatus.settings.operating_mode === "supervised" ? "Supervised" : "Autonomous"}</strong><small>High-impact actions require review</small></article>
           <article className="metric-card"><span className="metric-label">Trial credits</span><strong>{godStatus.settings.trial_credits}</strong><small>One credit per evaluated request</small></article>

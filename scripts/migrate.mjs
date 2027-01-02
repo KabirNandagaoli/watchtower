@@ -33,7 +33,7 @@ try {
     checksum text NOT NULL,
     applied_at timestamptz NOT NULL DEFAULT now()
   )`);
-  const columnsResult = await client.query<{ column_name: string }>(
+  const columnsResult = await client.query(
     "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='schema_migrations'",
   );
   const columns = new Set(columnsResult.rows.map((row) => row.column_name));
@@ -47,7 +47,7 @@ try {
 
   const files = (await readdir(migrationsDir)).filter((name) => name.endsWith(".sql")).sort();
   if (versioned) {
-    const applied = new Map((await client.query<{ version: string; checksum: string | null }>(
+    const applied = new Map((await client.query(
       "SELECT version, checksum FROM schema_migrations",
     )).rows.map((row) => [row.version, row.checksum]));
     for (const name of files) {
@@ -78,7 +78,7 @@ try {
       }
     }
   } else {
-    const applied = new Map((await client.query<{ name: string; checksum: string | null }>(
+    const applied = new Map((await client.query(
       "SELECT name, checksum FROM schema_migrations",
     )).rows.map((row) => [row.name, row.checksum]));
     for (const name of files) {

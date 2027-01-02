@@ -143,7 +143,7 @@ export async function evaluateExternalAgentRequest(token: string, input: Externa
     if (!policyDecision.id) throw new Error("Authorization decision could not be recorded.");
     const god = await recordGodDecision({
       workspaceId: row.workspace_id, actorUserId: row.created_by!, agentId: row.agent_id,
-      action: input.action.trim().toLowerCase(), authorizationDecisionId: policyDecision.id,
+      action: input.action.trim().toLowerCase(), toolName: input.toolName.trim().toLowerCase(), authorizationDecisionId: policyDecision.id,
       authorizationDecision: policyDecision.decision, reason: policyDecision.reason,
     });
     await db.query("UPDATE agent_gateway_requests SET decision_id=$3 WHERE workspace_id=$1 AND id=$2 AND decision_id IS NULL",
@@ -152,12 +152,14 @@ export async function evaluateExternalAgentRequest(token: string, input: Externa
     let approval = null;
     if (god.outcome === "REVIEW" && approvalId) {
       let requiredApproverId: string | null = null;
-      if (god.risk === "high" || god.risk === "critical") {
+      // Every unregistered tool requires a named workspace-owner approval,
+      // regardless of its impact tier or operating mode.
+      if (!god.registered) {
         const owner = await db.query<{ user_id: string }>(
           "SELECT user_id FROM workspace_memberships WHERE workspace_id=$1 AND role='owner' ORDER BY created_at LIMIT 1",
           [row.workspace_id]);
         requiredApproverId = owner.rows[0]?.user_id ?? null;
-        if (!requiredApproverId) throw new Error("A named workspace owner is required for high-risk approvals.");
+        if (!requiredApproverId) throw new Error("A named workspace owner is required for unregistered-tool approvals.");
       }
       const bound = await db.query(
         `UPDATE approval_requests

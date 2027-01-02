@@ -13,10 +13,10 @@ async function main() {
   const { authorizeWorkspaceMember, WorkspaceAccessDenied } = await import("../lib/workspace-access");
   const { createAgent, getAgent } = await import("../lib/agent-service");
   const { createTask, getTask } = await import("../lib/task-service");
-  const { createSecurityPolicy, setAgentPolicyAssignment, evaluateAgentAction } = await import("../lib/security-service");
+  const { createSecurityPolicy, setAgentPolicyAssignment, evaluateAgentAction, resolveApprovalRequest } = await import("../lib/security-service");
+  const { registerGodReadTool } = await import("../lib/god-service");
   process.env.ACTION_APPROVAL_SECRET ??= "stage11-test-action-approval-secret-32-bytes";
   const { createExternalAgentCredential, listExternalAgentCredentials, revokeExternalAgentCredential, evaluateExternalAgentRequest, consumeExternalAgentApproval } = await import("../lib/external-agent-service");
-  const { resolveApprovalRequest } = await import("../lib/security-service");
   const { runDemoScenario, createDemoWorkspace } = await import("../lib/demo-service");
   const { getBetaAnalytics } = await import("../lib/beta-service");
   const suffix = Date.now();
@@ -48,7 +48,9 @@ async function main() {
     await assert.rejects(() => getAgent({ ...contextA, userId: users[1] }, agentId), WorkspaceAccessDenied, "membership is rechecked server-side");
     const policyId = await createSecurityPolicy(contextA, { name: "DEMO · test rules", description: "policy integration regression", isActive: true, rules: [
       { action: "demo.allowed_action", decision: "allow" }, { action: "demo.blocked_action", decision: "block" },
-      { action: "demo.approval_required", decision: "review" }, { action: "external.ping", decision: "allow" }, { action: "external.share", decision: "allow" },
+      { action: "demo.approval_required", decision: "review" }, { action: "external.ping", decision: "allow" },
+      { action: "external.share", decision: "allow" }, { action: "external.delete", decision: "allow" },
+      { action: "external.read_status", decision: "allow" },
     ] });
     assert.equal(await setAgentPolicyAssignment(contextA, agentId, policyId, true), true);
     const baseline = await getBetaAnalytics(users[0]);
@@ -62,6 +64,10 @@ async function main() {
     assert.equal((await runDemoScenario(contextB, "demo.allowed_action").catch(() => null)), null, "demo scenario cannot cross workspace boundaries");
     await assert.rejects(() => runDemoScenario(contextA, "external.unregistered_action" as never), /Unknown demo scenario/);
 
+    // Add a real non-owner workspace member to prove the approval is bound to
+    // the owner, not merely any authenticated workspace member.
+    await admin.query("INSERT INTO workspace_memberships(workspace_id,user_id,role) VALUES($1,$2,'member')", [workspaceA, users[1]]);
+    const nonOwnerContext = await authorizeWorkspaceMember(users[1], workspaceA);
     const issued = await createExternalAgentCredential(contextA, agentId, "Developer test client");
     const malformed = await evaluateExternalAgentRequest(issued.token, { requestId: "not-a-uuid", action: "external.ping", toolName: "external.ping", arguments: {}, target: "agent:task-1" });
     assert.equal(malformed.ok, false, "malformed gateway input is rejected before authorization");
@@ -73,12 +79,42 @@ async function main() {
     const externalInput = { requestId, action: "external.ping", toolName: "external.ping", arguments: { query: "status" }, target: "workspace:status" };
     const external = await evaluateExternalAgentRequest(issued.token, externalInput);
     assert.equal(external.ok, true);
-    if (external.ok) { assert.equal(external.decision, "ALLOW"); assert.equal(external.execution, "authorized"); }
+    if (external.ok) {
+      assert.equal(external.decision, "REVIEW", "unregistered external.ping is held for owner approval");
+      assert.ok(external.approval?.id, "unregistered external.ping creates an approval request");
+      assert.equal(external.approval?.required_approver_id, users[0], "unregistered external.ping is bound to the named workspace owner");
+    }
     const replay = await evaluateExternalAgentRequest(issued.token, externalInput);
     assert.equal(replay.ok && replay.duplicate, true, "gateway replay returns recorded decision");
     const mismatchedReplay = await evaluateExternalAgentRequest(issued.token, { ...externalInput, action: "external.other", toolName: "external.other" });
     assert.equal(mismatchedReplay.ok, false);
     if (!mismatchedReplay.ok) assert.equal(mismatchedReplay.status, 409);
+    const deleteInput = {
+      requestId: randomUUID(), action: "external.delete", toolName: "external.delete",
+      arguments: { resourceId: "record-456" }, target: "workspace-record:record-456",
+    };
+    const pendingDelete = await evaluateExternalAgentRequest(issued.token, deleteInput);
+    assert.equal(pendingDelete.ok, true);
+    if (pendingDelete.ok) {
+      assert.equal(pendingDelete.decision, "REVIEW", "unregistered delete tool is held for approval");
+      assert.equal(pendingDelete.risk, "critical", "delete retains the original CRITICAL risk tier");
+      assert.equal(pendingDelete.approval?.required_approver_id, users[0], "unregistered delete is bound to the named workspace owner");
+      assert.equal(await resolveApprovalRequest(nonOwnerContext, pendingDelete.approval!.id, "approved"), false, "a non-owner cannot approve an unregistered delete tool");
+      assert.equal(await resolveApprovalRequest(contextA, pendingDelete.approval!.id, "approved"), true, "the named workspace owner can approve the unregistered delete tool");
+    }
+
+    await registerGodReadTool(contextA, "external.read_status");
+    const registeredRead = await evaluateExternalAgentRequest(issued.token, {
+      requestId: randomUUID(), action: "external.read_status", toolName: "external.read_status",
+      arguments: { resourceId: "record-456" }, target: "workspace-record:record-456",
+    });
+    assert.equal(registeredRead.ok, true);
+    if (registeredRead.ok) {
+      assert.equal(registeredRead.decision, "ALLOW", "owner-registered read tool can proceed when workspace policy allows it");
+      assert.equal(registeredRead.risk, "low", "registered read tool is LOW risk");
+      assert.equal(registeredRead.approval, null, "registered read tool does not require per-call owner approval");
+    }
+
     const approvalRequestId = randomUUID();
     const approvalInput = {
       requestId: approvalRequestId, action: "external.share", toolName: "external.share",
@@ -116,7 +152,7 @@ async function main() {
     const rls = await admin.query<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>("SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname = ANY($1::text[]) ORDER BY c.relname", [tenantTables]);
     assert.equal(rls.rows.length, tenantTables.length, "RLS audit found every expected tenant table");
     for (const table of rls.rows) assert.ok(table.relrowsecurity && table.relforcerowsecurity, `${table.relname} must have RLS enabled and forced`);
-    console.log("Stage 11–14 tests passed: app-level cross-workspace denial, demo policy decisions and approvals, analytics exclusion, credential secrecy/revocation, external-gateway idempotency, exact-action binding, named approval, and single-use consumption.");
+    console.log("Stage 11–14 tests passed: app-level cross-workspace denial, demo policy decisions and approvals, analytics exclusion, credential secrecy/revocation, external-gateway idempotency, exact-action binding, named-owner approval for unregistered delete tools, non-owner rejection, registered read-tool allowance, and single-use consumption.");
     console.log(`RLS catalog: ${rls.rows.length}/${tenantTables.length} workspace tables have RLS ENABLE and FORCE (catalog check only; Stage 15 exercises policies under watchtower_app).`);
   } finally {
     if (workspaces.length) await admin.query("DELETE FROM workspaces WHERE id=ANY($1::uuid[])", [workspaces]);

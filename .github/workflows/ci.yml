@@ -37,3 +37,87 @@ jobs:
 
       - name: Run production build (includes TypeScript validation)
         run: pnpm build
+
+  god-risk-registration:
+    name: G.O.D. owner-registered tool risk tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: watchtower_test
+          POSTGRES_PASSWORD: watchtower_test
+          POSTGRES_DB: watchtower_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U watchtower_test -d watchtower_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://watchtower_test:watchtower_test@localhost:5432/watchtower_test
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run G.O.D. owner-registration tests
+        run: node --import tsx scripts/test-god-risk-spoofing.ts
+
+  god-gateway-database-integration:
+    name: G.O.D. real gateway and disposable database tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: watchtower_admin_test
+          POSTGRES_DB: watchtower_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d watchtower_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      MIGRATION_DATABASE_URL: postgresql://postgres:watchtower_admin_test@localhost:5432/watchtower_test
+      TEST_ADMIN_DATABASE_URL: postgresql://postgres:watchtower_admin_test@localhost:5432/watchtower_test
+      DATABASE_URL: postgresql://watchtower_app:watchtower_app_test@localhost:5432/watchtower_test
+      ACTION_APPROVAL_SECRET: disposable-ci-action-approval-secret-32-bytes
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Create restricted application role
+        env:
+          PGPASSWORD: watchtower_admin_test
+        run: |
+          psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE watchtower_app LOGIN PASSWORD 'watchtower_app_test' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;"
+      - name: Apply migrations to disposable PostgreSQL
+        run: pnpm db:migrate
+      - name: Exercise real external-agent gateway and database-backed approvals
+        run: pnpm test:stage11-14
