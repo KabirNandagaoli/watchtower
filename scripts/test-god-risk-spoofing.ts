@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import pg from "pg";
+import ts from "typescript";
 
 // Characterization tests: load the real classifier from the application source.
 // No application files are changed by this test.
@@ -15,7 +16,8 @@ for (let i = open; i < source.length; i++) {
   if (source[i] === "}" && --depth === 0) { end = i + 1; break; }
 }
 assert.ok(end > open, "extract the complete classifier function");
-const classifyRisk = new Function(`${source.slice(start, end)}; return classifyRisk;`)();
+const compiled = ts.transpile(`${source.slice(start, end)};`, { target: ts.ScriptTarget.ES2022 });
+const classifyRisk = new Function(`${compiled}; return classifyRisk;`)();
 
 const databaseUrl = process.env.DATABASE_URL;
 assert.ok(databaseUrl, "CI must provide its disposable PostgreSQL service");
