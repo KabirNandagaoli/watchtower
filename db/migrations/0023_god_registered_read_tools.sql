@@ -12,18 +12,18 @@ ALTER TABLE god_registered_read_tools FORCE ROW LEVEL SECURITY;
 
 CREATE POLICY god_registered_read_tools_workspace_select
   ON god_registered_read_tools FOR SELECT
-  USING (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid);
+  USING (workspace_id = nullif(current_setting('watchtower.workspace_id', true), '')::uuid);
 
 CREATE POLICY god_registered_read_tools_workspace_insert
   ON god_registered_read_tools FOR INSERT
   WITH CHECK (
-    workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid
-    AND reviewed_by = nullif(current_setting('app.user_id', true), '')::uuid
+    workspace_id = nullif(current_setting('watchtower.workspace_id', true), '')::uuid
+    AND reviewed_by = nullif(current_setting('watchtower.user_id', true), '')::uuid
   );
 
 CREATE POLICY god_registered_read_tools_workspace_update
   ON god_registered_read_tools FOR UPDATE
-  USING (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid)
-  WITH CHECK (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid);
+  USING (workspace_id = nullif(current_setting('watchtower.workspace_id', true), '')::uuid)
+  WITH CHECK (workspace_id = nullif(current_setting('watchtower.workspace_id', true), '')::uuid);
 
 GRANT SELECT, INSERT, UPDATE ON god_registered_read_tools TO watchtower_app;
