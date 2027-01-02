@@ -42,7 +42,7 @@ export default function OpenGraphImage() {
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 960 }}>
           <div style={{ color: "#5574a0", fontSize: 20, letterSpacing: 4 }}>AI AGENT CONTROL PLANE</div>
-          <div style={{ fontSize: 70, lineHeight: 1.12, fontWeight: 600, letterSpacing: -2 }}>
+          <div style={{ display: "flex", flexDirection: "column", fontSize: 70, lineHeight: 1.12, fontWeight: 600, letterSpacing: -2 }}>
             AI operations,<br />with authority.
           </div>
           <div style={{ fontSize: 27, color: "#4d5a6c" }}>
