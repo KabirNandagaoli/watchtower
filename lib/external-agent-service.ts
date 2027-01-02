@@ -143,7 +143,7 @@ export async function evaluateExternalAgentRequest(token: string, input: Externa
     if (!policyDecision.id) throw new Error("Authorization decision could not be recorded.");
     const god = await recordGodDecision({
       workspaceId: row.workspace_id, actorUserId: row.created_by!, agentId: row.agent_id,
-      action: input.action.trim().toLowerCase(), authorizationDecisionId: policyDecision.id,
+      action: input.action.trim().toLowerCase(), toolName: input.toolName.trim().toLowerCase(), authorizationDecisionId: policyDecision.id,
       authorizationDecision: policyDecision.decision, reason: policyDecision.reason,
     });
     await db.query("UPDATE agent_gateway_requests SET decision_id=$3 WHERE workspace_id=$1 AND id=$2 AND decision_id IS NULL",
